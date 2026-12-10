@@ -1,5 +1,7 @@
 # Astra — Deep-Space Skill Observatory
 
+**[Launch Live Interactive Observatory →](https://ashnitshivesh.github.io/Habit_Tracker/)**
+
 ![Astra — Deep-Space Skill Observatory Preview](preview.png)
 
 Astra is a 3D deep-space constellation skill and hobby tracker. Each hobby is a primary anchor star suspended in 3D space, branching into sub-skills that can be shared across multiple hobbies (for example, *Color Grading* tethered to both *Photography* and *Video Editing*).
