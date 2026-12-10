@@ -1,9 +1,5 @@
 # Astra — Deep-Space Skill Observatory
 
-**[Launch Live Interactive Observatory →](https://ashnitshivesh.github.io/Habit_Tracker/)**
-
-![Astra — Deep-Space Skill Observatory Preview](preview.png)
-
 Astra is a 3D deep-space constellation skill and hobby tracker. Each hobby is a primary anchor star suspended in 3D space, branching into sub-skills that can be shared across multiple hobbies (for example, *Color Grading* tethered to both *Photography* and *Video Editing*).
 
 Activity and neglect are expressed organically through **stellar spectral temperature** rather than streaks—recently practiced skills burn icy blue and pale yellow, gradually cooling into soft orange, dim red, and dusty brown as days pass without logs.
@@ -11,6 +7,8 @@ Activity and neglect are expressed organically through **stellar spectral temper
 ## Running Astra
 
 Open `astra_3d_deep_space_constellation_skill_tracker.html` directly in any modern browser—no build step or server required.
+
+**[Launch Live Interactive Observatory →](https://ashnitshivesh.github.io/Habit_Tracker/)**
 
 ## Core Features
 
