@@ -1,0 +1,3857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Astra — Deep-Space Skill Observatory</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-void: #060709;
+      --hairline: rgba(255, 255, 255, 0.14);
+      --hairline-strong: rgba(255, 255, 255, 0.36);
+      --hud-bg: rgba(8, 10, 14, 0.72);
+      --glass-bg: rgba(10, 12, 17, 0.84);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-void);
+      color: #f1f5f9;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+
+    #sky-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #sky-canvas.grabbing {
+      cursor: grabbing;
+    }
+
+    #sky-canvas.pointer-star {
+      cursor: pointer;
+    }
+
+    #sky-canvas.tether-mode {
+      cursor: crosshair;
+    }
+
+    .obs-select {
+      appearance: none;
+      -webkit-appearance: none;
+      background-color: rgba(8, 10, 14, 0.92);
+      border: 1px solid var(--hairline);
+      border-radius: 0;
+      color: rgba(241, 245, 249, 0.9);
+      background-image: linear-gradient(45deg, transparent 50%, rgba(255,255,255,0.5) 50%), linear-gradient(135deg, rgba(255,255,255,0.5) 50%, transparent 50%);
+      background-position: calc(100% - 14px) center, calc(100% - 9px) center;
+      background-size: 5px 5px, 5px 5px;
+      background-repeat: no-repeat;
+      padding-right: 28px;
+    }
+    .obs-select:focus {
+      outline: none;
+      border-color: var(--hairline-strong);
+    }
+
+    /* Dirty Observatory Analog Chrome */
+    .obs-btn {
+      position: relative;
+      background: var(--hud-bg);
+      border: 1px solid var(--hairline);
+      color: rgba(241, 245, 249, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-radius: 0;
+      transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .obs-btn::before,
+    .obs-btn::after {
+      content: '';
+      position: absolute;
+      width: 4px;
+      height: 4px;
+      pointer-events: none;
+      transition: border-color 140ms ease;
+    }
+
+    .obs-btn::before {
+      top: -1px;
+      left: -1px;
+      border-top: 1px solid rgba(255, 255, 255, 0.35);
+      border-left: 1px solid rgba(255, 255, 255, 0.35);
+    }
+
+    .obs-btn::after {
+      bottom: -1px;
+      right: -1px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+      border-right: 1px solid rgba(255, 255, 255, 0.35);
+    }
+
+    .obs-btn:hover {
+      border-color: var(--hairline-strong);
+      color: #ffffff;
+      background: rgba(16, 20, 28, 0.88);
+      animation: crtFlicker 140ms steps(2, end) 1;
+    }
+
+    .obs-btn.active {
+      border-color: rgba(255, 255, 255, 0.75);
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 0 18px rgba(255, 255, 255, 0.12);
+    }
+
+    @keyframes crtFlicker {
+      0% { opacity: 0.72; transform: translateX(0.5px); }
+      50% { opacity: 1; transform: translateX(-0.5px); }
+      100% { opacity: 1; transform: translateX(0); }
+    }
+
+    .obs-panel {
+      background: var(--glass-bg);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    }
+
+    /* Day 0 Reticle Animations */
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes spinReverse {
+      from { transform: rotate(360deg); }
+      to { transform: rotate(0deg); }
+    }
+
+    .reticle-ring-outer {
+      animation: spinReverse 68s linear infinite;
+    }
+
+    .reticle-ring-dashed {
+      animation: spinSlow 36s linear infinite;
+    }
+
+    .reticle-primed .reticle-ring-dashed {
+      animation: spinSlow 4.5s linear infinite;
+    }
+
+    .reticle-primed .reticle-ring-outer {
+      animation: spinReverse 9s linear infinite;
+    }
+
+    /* Unlocked mode asymmetrical corner brackets */
+    .unlock-bracket {
+      position: fixed;
+      pointer-events: none;
+      z-index: 15;
+      border-color: rgba(255, 255, 255, 0.42);
+      transition: opacity 220ms ease, transform 220ms ease;
+    }
+
+    /* Custom thin scrollbars inside modals */
+    .thin-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    /* Ruler ticks for timeline scrubber */
+    .reel-ticks {
+      background-image: repeating-linear-gradient(
+        to right,
+        rgba(255, 255, 255, 0.24) 0px,
+        rgba(255, 255, 255, 0.24) 1px,
+        transparent 1px,
+        transparent 8px
+      );
+    }
+  </style>
+</head>
+<body>
+  <!-- Main 3D Deep-Space Canvas -->
+  <canvas id="sky-canvas"></canvas>
+
+  <!-- Unlocked Layout Viewport Brackets -->
+  <div id="unlock-brackets" class="pointer-events-none opacity-0 transition-opacity duration-200">
+    <div class="unlock-bracket top-3 left-3 w-7 h-5 border-t border-l"></div>
+    <div class="unlock-bracket top-3 right-3 w-5 h-7 border-t border-r"></div>
+    <div class="unlock-bracket bottom-3 left-3 w-5 h-7 border-b border-l"></div>
+    <div class="unlock-bracket bottom-3 right-3 w-7 h-5 border-b border-r"></div>
+    <div class="fixed top-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1 bg-black/75 border border-white/25 font-mono-tech text-[10px] tracking-[0.2em] uppercase text-white/80">
+      LAYOUT UNLOCKED · DRAG TO POSITION · SHIFT+DRAG TO LINK
+    </div>
+  </div>
+
+  <!-- Restless Live Telemetry Strips (Hidden on Day 0) -->
+  <div id="telemetry-top" class="fixed top-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none hidden items-center gap-4 font-mono-tech text-[10px] tracking-[0.16em] text-white/30 transition-colors duration-150">
+    <span id="tel-az">AZ +000.0°</span>
+    <span class="opacity-30">·</span>
+    <span id="tel-alt">ALT +012.0°</span>
+    <span class="opacity-30">·</span>
+    <span id="tel-vel">VEL 0.00</span>
+  </div>
+
+  <div id="telemetry-bottom" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none hidden items-center gap-4 font-mono-tech text-[10px] tracking-[0.16em] text-white/30 transition-colors duration-150">
+    <span id="tel-depth">Z-DEPTH 760</span>
+    <span class="opacity-30">·</span>
+    <span id="tel-stars">STARS 00</span>
+    <span class="opacity-30">·</span>
+    <span id="tel-tension">TENSION 0.00</span>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- DAY 0 OPENING HOME OVERLAY                                              -->
+  <!-- ======================================================================= -->
+  <div id="day0-overlay" class="fixed inset-0 z-20 flex flex-col items-center justify-center px-6 pointer-events-none transition-opacity duration-500">
+    <div class="flex flex-col items-center text-center pointer-events-auto">
+      <div class="font-mono-tech text-[10px] tracking-[0.28em] uppercase text-white/35 mb-7">
+        ASTRA // 00 STARS
+      </div>
+
+      <!-- Magnetic Double-Ring Dashed Reticle -->
+      <div id="day0-reticle-wrap" class="relative w-32 h-32 flex items-center justify-center mb-6 transition-transform duration-200 ease-out">
+        <!-- Outer counter-rotating optical caliper ring -->
+        <svg class="reticle-ring-outer absolute inset-0 w-full h-full pointer-events-none text-white/15" viewBox="0 0 128 128" fill="none">
+          <circle cx="64" cy="64" r="60" stroke="currentColor" stroke-width="0.75" stroke-dasharray="2 10" />
+          <line x1="64" y1="0" x2="64" y2="8" stroke="currentColor" stroke-width="1" />
+          <line x1="64" y1="120" x2="64" y2="128" stroke="currentColor" stroke-width="1" />
+          <line x1="0" y1="64" x2="8" y2="64" stroke="currentColor" stroke-width="1" />
+          <line x1="120" y1="64" x2="128" y2="64" stroke="currentColor" stroke-width="1" />
+        </svg>
+
+        <!-- Primary clickable dashed circle with + -->
+        <button
+          id="btn-day0-ignite"
+          type="button"
+          aria-label="Ignite your first star"
+          class="group relative w-20 h-20 flex items-center justify-center rounded-full focus:outline-none cursor-pointer"
+        >
+          <svg class="reticle-ring-dashed absolute inset-0 w-full h-full text-white/55 group-hover:text-white transition-colors duration-300" viewBox="0 0 80 80" fill="none">
+            <circle cx="40" cy="40" r="36" stroke="currentColor" stroke-width="1.25" stroke-dasharray="5 5" />
+          </svg>
+          <span class="absolute inset-2 rounded-full bg-white/0 group-hover:bg-white/[0.06] group-hover:shadow-[0_0_28px_rgba(255,255,255,0.18)] transition-all duration-300"></span>
+          <svg class="relative w-6 h-6 text-white/80 group-hover:text-white group-hover:scale-110 transition-all duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Prompt Sentence -->
+      <p id="day0-prompt" class="text-[17px] font-light tracking-[0.04em] text-white/85 mb-2">
+        Ignite your first star.
+      </p>
+
+      <!-- Inline Ignition Input (Revealed on clicking +) -->
+      <form id="day0-form" class="hidden flex-col items-center gap-3 mt-2 mb-3 w-72 max-w-[85vw]">
+        <input
+          id="day0-input"
+          type="text"
+          maxlength="36"
+          autocomplete="off"
+          placeholder="Name a hobby or skill..."
+          class="w-full px-3.5 py-2.5 bg-black/75 border border-white/30 text-center text-sm text-white placeholder-white/30 focus:outline-none focus:border-white/75 font-mono-tech tracking-wide"
+        />
+        <div class="flex items-center gap-2">
+          <button type="submit" class="obs-btn px-4 py-1.5 font-mono-tech text-[11px] tracking-[0.14em] uppercase text-white">
+            Ignite
+          </button>
+          <button id="btn-day0-cancel" type="button" class="px-3 py-1.5 font-mono-tech text-[11px] tracking-[0.12em] uppercase text-white/40 hover:text-white/80 transition-colors">
+            Esc
+          </button>
+        </div>
+      </form>
+
+      <!-- Quiet Secondary Link -->
+      <button
+        id="btn-preview-sky"
+        type="button"
+        class="mt-6 px-3 py-1.5 font-mono-tech text-[11px] tracking-[0.14em] text-white/35 hover:text-white/80 border-b border-transparent hover:border-white/30 transition-all duration-200 cursor-pointer"
+      >
+        Preview populated sky
+      </button>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- TOP-LEFT HUD: ? (Help & Spectral Legend) + ... (Options Menu)           -->
+  <!-- ======================================================================= -->
+  <div id="top-left-hud" class="fixed top-4 left-4 z-30 flex items-center gap-2">
+    <button
+      id="btn-help-legend"
+      type="button"
+      title="Help & Spectral Legend (?)"
+      class="obs-btn w-9 h-9 flex items-center justify-center font-mono-tech text-xs"
+    >
+      ?
+    </button>
+    <div class="relative">
+      <button
+        id="btn-more-menu"
+        type="button"
+        title="Observatory Menu"
+        class="obs-btn w-9 h-9 flex items-center justify-center font-mono-tech text-xs tracking-widest"
+      >
+        ···
+      </button>
+      <div
+        id="more-menu-dropdown"
+        class="hidden obs-panel absolute top-11 left-0 w-52 py-1.5 z-40 font-mono-tech text-[11px]"
+      >
+        <button id="menu-export" type="button" class="w-full text-left px-3.5 py-2 text-white/75 hover:text-white hover:bg-white/10 transition-colors">
+          Export Sky JSON
+        </button>
+        <button id="menu-import" type="button" class="w-full text-left px-3.5 py-2 text-white/75 hover:text-white hover:bg-white/10 transition-colors">
+          Import Sky JSON
+        </button>
+        <div class="my-1 border-t border-white/10"></div>
+        <button id="menu-load-demo" type="button" class="w-full text-left px-3.5 py-2 text-white/75 hover:text-white hover:bg-white/10 transition-colors">
+          Load Populated Sky
+        </button>
+        <button id="menu-reset-empty" type="button" class="w-full text-left px-3.5 py-2 text-red-300/80 hover:text-red-200 hover:bg-red-500/10 transition-colors">
+          Reset to Empty Sky
+        </button>
+      </div>
+      <input id="import-file-input" type="file" accept=".json,application/json" class="hidden" />
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- TOP-RIGHT HUD: Whisper-Quiet Search Trigger                             -->
+  <!-- ======================================================================= -->
+  <div id="top-right-search" class="fixed top-4 right-4 z-30 hidden">
+    <button
+      id="btn-open-palette"
+      type="button"
+      class="obs-btn h-9 px-3.5 flex items-center gap-3 font-mono-tech text-[11px] tracking-[0.08em] text-white/45 hover:text-white/90"
+    >
+      <svg class="w-3.5 h-3.5 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <circle cx="11" cy="11" r="7" />
+        <line x1="16.5" y1="16.5" x2="21" y2="21" />
+      </svg>
+      <span>Search stars...</span>
+      <span class="px-1.5 py-0.5 text-[9px] border border-white/15 text-white/40">/</span>
+    </button>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- BOTTOM-LEFT HUD: Zoom +/- and 3D Midpoint Center (C)                    -->
+  <!-- ======================================================================= -->
+  <div id="bottom-left-hud" class="fixed bottom-4 left-4 z-30 hidden items-center gap-1.5">
+    <div class="flex items-center">
+      <button id="btn-zoom-in" type="button" title="Zoom In (+)" class="obs-btn w-9 h-9 flex items-center justify-center font-mono-tech text-sm">
+        +
+      </button>
+      <button id="btn-zoom-out" type="button" title="Zoom Out (-)" class="obs-btn w-9 h-9 -ml-px flex items-center justify-center font-mono-tech text-sm">
+        −
+      </button>
+    </div>
+    <button id="btn-center-all" type="button" title="Center on Hobby Midpoint (C)" class="obs-btn w-9 h-9 flex items-center justify-center">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <circle cx="12" cy="12" r="5" />
+        <line x1="12" y1="2" x2="12" y2="6" />
+        <line x1="12" y1="18" x2="12" y2="22" />
+        <line x1="2" y1="12" x2="6" y2="12" />
+        <line x1="18" y1="12" x2="22" y2="12" />
+      </svg>
+    </button>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- BOTTOM-RIGHT HUD: Time-Lapse (▶), Layout Lock (🔒), Add Hobby (+)       -->
+  <!-- ======================================================================= -->
+  <div id="bottom-right-hud" class="fixed bottom-4 right-4 z-30 hidden items-center gap-2">
+    <button id="btn-timelapse" type="button" title="Time-Lapse Recording (T)" class="obs-btn w-9 h-9 flex items-center justify-center">
+      <svg class="w-3.5 h-3.5 translate-x-[0.5px]" viewBox="0 0 24 24" fill="currentColor">
+        <polygon points="6,4 20,12 6,20" />
+      </svg>
+    </button>
+    <button id="btn-edit-layout" type="button" title="Unlock Layout Physics (L)" class="obs-btn w-9 h-9 flex items-center justify-center">
+      <svg id="icon-locked" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <rect x="5" y="11" width="14" height="10" />
+        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      </svg>
+      <svg id="icon-unlocked" class="w-3.5 h-3.5 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <rect x="5" y="11" width="14" height="10" />
+        <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
+      </svg>
+    </button>
+    <button id="btn-add-hobby" type="button" title="Ignite New Hobby Star (N)" class="obs-btn w-9 h-9 flex items-center justify-center">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <line x1="12" y1="5" x2="12" y2="19" />
+        <line x1="5" y1="12" x2="19" y2="12" />
+      </svg>
+    </button>
+  </div>
+
+  <!-- Time-Lapse Reel HUD -->
+  <div id="timelapse-hud" class="fixed bottom-16 sm:bottom-12 left-1/2 -translate-x-1/2 z-30 hidden w-[min(92vw,540px)] obs-panel px-4 py-3">
+    <div class="flex items-center justify-between gap-3 mb-2.5 font-mono-tech text-[10px] tracking-[0.16em]">
+      <div class="flex items-center gap-2">
+        <span id="tl-rec-dot" class="w-2 h-2 rounded-full bg-red-400 animate-pulse"></span>
+        <span id="tl-mode-label" class="text-white/75">REC //</span>
+        <span id="tl-date" class="text-white">JAN 01, 2026</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="flex items-center" role="group" aria-label="Time-lapse speed">
+          <button type="button" data-tl-speed="0.5" class="obs-btn px-2 py-1 text-[10px]">0.5x</button>
+          <button type="button" data-tl-speed="1" class="obs-btn active px-2 py-1 -ml-px text-[10px]">1x</button>
+          <button type="button" data-tl-speed="1.5" class="obs-btn px-2 py-1 -ml-px text-[10px]">1.5x</button>
+        </div>
+        <button id="btn-tl-toggle" type="button" class="obs-btn px-2.5 py-1 text-[10px] flex items-center gap-1.5">
+          <svg id="tl-icon-pause" class="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="5" width="4" height="14" />
+            <rect x="14" y="5" width="4" height="14" />
+          </svg>
+          <svg id="tl-icon-play" class="w-3 h-3 hidden" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="6,4 20,12 6,20" />
+          </svg>
+          <span>SPACE</span>
+        </button>
+        <button id="btn-tl-exit" type="button" class="obs-btn px-2.5 py-1 text-[10px] text-white/65 hover:text-white">
+          EXIT
+        </button>
+      </div>
+    </div>
+
+    <!-- Interactive Ruler-Ticked Scrubber -->
+    <div id="tl-scrubber" class="relative h-6 flex items-center cursor-ew-resize select-none">
+      <div class="w-full h-3 bg-white/[0.04] border border-white/15 reel-ticks relative overflow-hidden">
+        <div id="tl-progress" class="h-full bg-white/35 border-r border-white/90" style="width: 0%;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- HOVER TOOLTIP                                                           -->
+  <!-- ======================================================================= -->
+  <div id="hover-tooltip" class="fixed z-30 pointer-events-none hidden px-3 py-2 obs-panel max-w-xs">
+    <div class="flex items-center gap-2">
+      <span id="tt-dot" class="w-2 h-2 rounded-full"></span>
+      <span id="tt-title" class="text-xs font-medium text-white tracking-wide"></span>
+    </div>
+    <div id="tt-meta" class="mt-1 font-mono-tech text-[10px] text-white/50 tracking-wider"></div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- HELP & SPECTRAL LEGEND POPOVER                                          -->
+  <!-- ======================================================================= -->
+  <div id="help-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/65 p-4">
+    <div class="obs-panel w-full max-w-xl p-6 relative">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+        <div class="font-mono-tech text-xs tracking-[0.2em] uppercase text-white/85">
+          OBSERVATORY GUIDE &amp; SPECTRAL KEY
+        </div>
+        <button id="btn-close-help" type="button" class="text-white/45 hover:text-white font-mono-tech text-xs px-2 py-1">
+          ESC
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
+        <div>
+          <h3 class="font-mono-tech text-[10px] tracking-[0.18em] uppercase text-white/45 mb-3">
+            SPECTRAL ACTIVITY TINT
+          </h3>
+          <ul id="help-spectral-list" class="space-y-2.5 text-white/75"></ul>
+        </div>
+
+        <div>
+          <h3 class="font-mono-tech text-[10px] tracking-[0.18em] uppercase text-white/45 mb-3">
+            CONTROLS &amp; SHORTCUTS
+          </h3>
+          <ul class="space-y-2 font-mono-tech text-[11px] text-white/70">
+            <li class="flex justify-between"><span>Orbit Sky</span><span class="text-white/45">Drag Empty Space</span></li>
+            <li class="flex justify-between"><span>Zoom Depth</span><span class="text-white/45">Scroll / +/-</span></li>
+            <li class="flex justify-between"><span>Center Midpoint</span><span class="text-white/45">C</span></li>
+            <li class="flex justify-between"><span>Command Search</span><span class="text-white/45">/ or Ctrl+K</span></li>
+            <li class="flex justify-between"><span>Unlock Physics</span><span class="text-white/45">L</span></li>
+            <li class="flex justify-between"><span>Link Two Stars</span><span class="text-white/45">Unlocked + Shift-Drag</span></li>
+            <li class="flex justify-between"><span>Time-Lapse Reel</span><span class="text-white/45">T</span></li>
+            <li class="flex justify-between"><span>New Hobby Star</span><span class="text-white/45">N</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- NEW HOBBY STAR MODAL                                                    -->
+  <!-- ======================================================================= -->
+  <div id="new-hobby-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/65 p-4">
+    <form id="new-hobby-form" class="obs-panel w-full max-w-sm p-6">
+      <div class="font-mono-tech text-[10px] tracking-[0.22em] uppercase text-white/45 mb-2">
+        STELLAR IGNITION
+      </div>
+      <h2 class="text-base font-medium text-white mb-4">Ignite a new hobby star</h2>
+      <input
+        id="new-hobby-input"
+        type="text"
+        maxlength="36"
+        autocomplete="off"
+        placeholder="e.g., Astrophotography, Pottery..."
+        class="w-full px-3.5 py-2.5 bg-black/60 border border-white/25 text-sm text-white placeholder-white/30 focus:outline-none focus:border-white/75 mb-4"
+      />
+      <div class="flex items-center justify-end gap-2">
+        <button id="btn-cancel-new-hobby" type="button" class="px-3 py-1.5 font-mono-tech text-[11px] text-white/50 hover:text-white">
+          CANCEL
+        </button>
+        <button type="submit" class="obs-btn px-4 py-1.5 font-mono-tech text-[11px] tracking-[0.14em] uppercase text-white">
+          IGNITE
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- OFFSET OPTICAL DOSSIER (Right Side-Drawer keeping 3D Star Visible)      -->
+  <!-- ======================================================================= -->
+  <aside
+    id="star-drawer"
+    aria-label="Star Dossier"
+    class="fixed top-0 right-0 bottom-0 z-40 w-full sm:w-[400px] md:w-[420px] obs-panel border-t-0 border-r-0 border-b-0 flex flex-col transform translate-x-full transition-transform duration-300 ease-out pointer-events-auto"
+  >
+    <!-- Header -->
+    <div class="px-5 py-4 border-b border-white/10">
+      <div class="flex items-center justify-between gap-2 mb-2.5">
+        <span id="drawer-role-badge" class="font-mono-tech text-[9px] tracking-[0.2em] uppercase px-2 py-0.5 border border-white/20 text-white/75 bg-white/[0.04]"></span>
+        <div class="flex items-center gap-1.5">
+          <button
+            id="btn-toggle-cal"
+            type="button"
+            title="Toggle Calibration / Time-Shift Mode"
+            class="obs-btn px-2 py-0.5 font-mono-tech text-[9px] tracking-[0.14em] uppercase"
+          >
+            CAL //
+          </button>
+          <button id="btn-close-drawer" type="button" class="text-white/45 hover:text-white font-mono-tech text-xs px-2 py-0.5 cursor-pointer">
+            ESC
+          </button>
+        </div>
+      </div>
+
+      <input
+        id="drawer-title-input"
+        type="text"
+        maxlength="40"
+        class="w-full bg-transparent text-lg font-medium text-white focus:outline-none focus:border-b focus:border-white/40 pb-0.5"
+      />
+
+      <div class="flex items-center justify-between gap-2 mt-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="drawer-spectral-dot" class="w-2.5 h-2.5 rounded-full shrink-0"></span>
+          <span id="drawer-spectral-label" class="font-mono-tech text-[10px] tracking-[0.14em] uppercase text-white/75 truncate"></span>
+        </div>
+        <span id="drawer-stats" class="font-mono-tech text-[10px] text-white/40 shrink-0"></span>
+      </div>
+
+      <!-- Spectral Thermal Decay Gauge -->
+      <div class="mt-2.5 flex items-center gap-2.5">
+        <div class="flex-1 h-1 bg-white/10 overflow-hidden">
+          <div id="drawer-spectral-bar" class="h-full transition-all duration-300" style="width: 100%;"></div>
+        </div>
+        <span id="drawer-cooling-meta" class="font-mono-tech text-[9px] tracking-[0.12em] uppercase text-white/45 shrink-0"></span>
+      </div>
+    </div>
+
+    <!-- Scrollable Body -->
+    <div class="px-5 py-4 overflow-y-auto thin-scroll space-y-5 flex-1">
+      <!-- Quick Session & Milestone Log -->
+      <form id="add-log-form" class="space-y-2.5 pb-4 border-b border-white/10">
+        <div class="flex items-center justify-between">
+          <span class="font-mono-tech text-[10px] tracking-[0.18em] uppercase text-white/45">
+            OBSERVATION LOG
+          </span>
+          <button
+            id="btn-log-milestone"
+            type="button"
+            aria-pressed="false"
+            class="obs-btn px-2 py-0.5 font-mono-tech text-[9px] tracking-[0.14em] uppercase"
+          >
+            ◈ MILESTONE
+          </button>
+        </div>
+        <div class="flex items-center gap-2">
+          <input
+            id="log-note-input"
+            type="text"
+            maxlength="140"
+            autocomplete="off"
+            placeholder="Optional session note (or 1-tap log)..."
+            class="flex-1 px-3 py-2 bg-black/50 border border-white/15 text-xs text-white placeholder-white/30 focus:outline-none focus:border-white/50"
+          />
+          <button type="submit" class="obs-btn px-3 py-2 font-mono-tech text-[10px] tracking-[0.12em] uppercase text-white shrink-0">
+            + Log
+          </button>
+        </div>
+      </form>
+
+      <!-- Constellation Hierarchy & Synergy Links -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <span class="font-mono-tech text-[10px] tracking-[0.18em] uppercase text-white/45">
+            CONSTELLATION LINKS
+          </span>
+          <div class="flex items-center gap-2">
+            <button id="btn-sky-tether" type="button" class="font-mono-tech text-[10px] tracking-[0.1em] text-white/60 hover:text-white cursor-pointer">
+              + SKY TETHER
+            </button>
+            <span class="text-white/20">·</span>
+            <button id="btn-toggle-link-picker" type="button" class="font-mono-tech text-[10px] tracking-[0.1em] text-white/55 hover:text-white cursor-pointer">
+              PICK
+            </button>
+          </div>
+        </div>
+        <div id="drawer-links-list" class="space-y-2"></div>
+        <div id="link-picker-wrap" class="hidden mt-2.5 flex items-center gap-2">
+          <select id="link-picker-select" class="obs-select flex-1 px-2.5 py-1.5 text-xs"></select>
+          <button id="btn-confirm-link" type="button" class="obs-btn px-3 py-1.5 font-mono-tech text-[10px] uppercase">
+            Tether
+          </button>
+        </div>
+      </div>
+
+      <!-- Branch New Sub-Skill -->
+      <form id="branch-subskill-form" class="flex items-center gap-2">
+        <input
+          id="branch-subskill-input"
+          type="text"
+          maxlength="36"
+          autocomplete="off"
+          placeholder="Branch a sub-skill from this star..."
+          class="flex-1 px-3 py-2 bg-black/50 border border-white/15 text-xs text-white placeholder-white/30 focus:outline-none focus:border-white/50"
+        />
+        <button type="submit" class="obs-btn px-3 py-2 font-mono-tech text-[10px] tracking-[0.12em] uppercase">
+          + Branch
+        </button>
+      </form>
+
+      <!-- Log History -->
+      <div>
+        <div class="font-mono-tech text-[10px] tracking-[0.18em] uppercase text-white/45 mb-2">
+          SESSION TIMELINE
+        </div>
+        <div id="drawer-logs-list" class="space-y-2"></div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="px-5 py-3 border-t border-white/10 flex items-center justify-between bg-black/30">
+      <div id="drawer-footer-normal" class="w-full flex items-center justify-between">
+        <button id="btn-request-delete" type="button" class="font-mono-tech text-[10px] tracking-[0.14em] uppercase text-red-300/65 hover:text-red-200 cursor-pointer">
+          Extinguish Star
+        </button>
+        <span id="drawer-cal-hint" class="font-mono-tech text-[10px] text-white/30">
+          Click sky stars to inspect
+        </span>
+      </div>
+      <div id="drawer-footer-delete" class="hidden w-full items-center justify-between gap-2">
+        <span class="font-mono-tech text-[10px] text-red-200/85">Confirm extinguish? Shared sub-skills stay alive.</span>
+        <div class="flex items-center gap-2">
+          <button id="btn-cancel-delete" type="button" class="px-2.5 py-1 font-mono-tech text-[10px] text-white/55 hover:text-white cursor-pointer">
+            Cancel
+          </button>
+          <button id="btn-confirm-delete" type="button" class="px-3 py-1 bg-red-500/25 border border-red-400/50 font-mono-tech text-[10px] text-red-100 hover:bg-red-500/40 cursor-pointer">
+            Extinguish
+          </button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ======================================================================= -->
+  <!-- COMMAND PALETTE (Ctrl+K or /)                                           -->
+  <!-- ======================================================================= -->
+  <div id="palette-modal" class="fixed inset-0 z-50 hidden items-start justify-center bg-black/65 pt-[16vh] p-4">
+    <div class="obs-panel w-full max-w-md overflow-hidden">
+      <div class="flex items-center px-4 border-b border-white/15">
+        <span class="font-mono-tech text-xs text-white/40 mr-2">/</span>
+        <input
+          id="palette-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Jump to a star or constellation..."
+          class="w-full py-3.5 bg-transparent text-sm text-white placeholder-white/35 focus:outline-none"
+        />
+        <span class="font-mono-tech text-[10px] text-white/35">ESC</span>
+      </div>
+      <div id="palette-results" class="max-h-72 overflow-y-auto thin-scroll py-1"></div>
+    </div>
+  </div>
+
+  <!-- Non-blocking Toast Message Box -->
+  <div id="toast-box" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200 px-3.5 py-1.5 obs-panel font-mono-tech text-[11px] tracking-[0.12em] text-white/85"></div>
+
+  <script>
+    'use strict';
+
+    // =========================================================================
+    // 1. DOM REFERENCES & STORAGE ADAPTER
+    // =========================================================================
+    const canvas = document.getElementById('sky-canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+
+    const day0Overlay = document.getElementById('day0-overlay');
+    const day0ReticleWrap = document.getElementById('day0-reticle-wrap');
+    const btnDay0Ignite = document.getElementById('btn-day0-ignite');
+    const day0Prompt = document.getElementById('day0-prompt');
+    const day0Form = document.getElementById('day0-form');
+    const day0Input = document.getElementById('day0-input');
+    const btnDay0Cancel = document.getElementById('btn-day0-cancel');
+    const btnPreviewSky = document.getElementById('btn-preview-sky');
+
+    const unlockBrackets = document.getElementById('unlock-brackets');
+    const telemetryTop = document.getElementById('telemetry-top');
+    const telemetryBottom = document.getElementById('telemetry-bottom');
+    const telAz = document.getElementById('tel-az');
+    const telAlt = document.getElementById('tel-alt');
+    const telVel = document.getElementById('tel-vel');
+    const telDepth = document.getElementById('tel-depth');
+    const telStars = document.getElementById('tel-stars');
+    const telTension = document.getElementById('tel-tension');
+
+    const topRightSearch = document.getElementById('top-right-search');
+    const bottomLeftHud = document.getElementById('bottom-left-hud');
+    const bottomRightHud = document.getElementById('bottom-right-hud');
+
+    const btnHelpLegend = document.getElementById('btn-help-legend');
+    const btnMoreMenu = document.getElementById('btn-more-menu');
+    const moreMenuDropdown = document.getElementById('more-menu-dropdown');
+    const menuExport = document.getElementById('menu-export');
+    const menuImport = document.getElementById('menu-import');
+    const menuLoadDemo = document.getElementById('menu-load-demo');
+    const menuResetEmpty = document.getElementById('menu-reset-empty');
+    const importFileInput = document.getElementById('import-file-input');
+
+    const btnOpenPalette = document.getElementById('btn-open-palette');
+    const btnZoomIn = document.getElementById('btn-zoom-in');
+    const btnZoomOut = document.getElementById('btn-zoom-out');
+    const btnCenterAll = document.getElementById('btn-center-all');
+    const btnTimelapse = document.getElementById('btn-timelapse');
+    const btnEditLayout = document.getElementById('btn-edit-layout');
+    const iconLocked = document.getElementById('icon-locked');
+    const iconUnlocked = document.getElementById('icon-unlocked');
+    const btnAddHobby = document.getElementById('btn-add-hobby');
+
+    const timelapseHud = document.getElementById('timelapse-hud');
+    const tlRecDot = document.getElementById('tl-rec-dot');
+    const tlModeLabel = document.getElementById('tl-mode-label');
+    const tlDate = document.getElementById('tl-date');
+    const btnTlToggle = document.getElementById('btn-tl-toggle');
+    const tlIconPause = document.getElementById('tl-icon-pause');
+    const tlIconPlay = document.getElementById('tl-icon-play');
+    const btnTlExit = document.getElementById('btn-tl-exit');
+    const tlScrubber = document.getElementById('tl-scrubber');
+    const tlProgress = document.getElementById('tl-progress');
+    const tlSpeedBtns = document.querySelectorAll('[data-tl-speed]');
+
+    const hoverTooltip = document.getElementById('hover-tooltip');
+    const ttDot = document.getElementById('tt-dot');
+    const ttTitle = document.getElementById('tt-title');
+    const ttMeta = document.getElementById('tt-meta');
+
+    const helpModal = document.getElementById('help-modal');
+    const helpSpectralList = document.getElementById('help-spectral-list');
+    const btnCloseHelp = document.getElementById('btn-close-help');
+
+    const newHobbyModal = document.getElementById('new-hobby-modal');
+    const newHobbyForm = document.getElementById('new-hobby-form');
+    const newHobbyInput = document.getElementById('new-hobby-input');
+    const btnCancelNewHobby = document.getElementById('btn-cancel-new-hobby');
+
+    const starDrawer = document.getElementById('star-drawer');
+    const drawerRoleBadge = document.getElementById('drawer-role-badge');
+    const btnToggleCal = document.getElementById('btn-toggle-cal');
+    const drawerTitleInput = document.getElementById('drawer-title-input');
+    const btnCloseDrawer = document.getElementById('btn-close-drawer');
+    const drawerSpectralDot = document.getElementById('drawer-spectral-dot');
+    const drawerSpectralLabel = document.getElementById('drawer-spectral-label');
+    const drawerStats = document.getElementById('drawer-stats');
+    const drawerSpectralBar = document.getElementById('drawer-spectral-bar');
+    const drawerCoolingMeta = document.getElementById('drawer-cooling-meta');
+    const btnSkyTether = document.getElementById('btn-sky-tether');
+    const btnToggleLinkPicker = document.getElementById('btn-toggle-link-picker');
+    const drawerLinksList = document.getElementById('drawer-links-list');
+    const linkPickerWrap = document.getElementById('link-picker-wrap');
+    const linkPickerSelect = document.getElementById('link-picker-select');
+    const btnConfirmLink = document.getElementById('btn-confirm-link');
+    const branchSubskillForm = document.getElementById('branch-subskill-form');
+    const branchSubskillInput = document.getElementById('branch-subskill-input');
+    const addLogForm = document.getElementById('add-log-form');
+    const btnLogMilestone = document.getElementById('btn-log-milestone');
+    const logNoteInput = document.getElementById('log-note-input');
+    const drawerLogsList = document.getElementById('drawer-logs-list');
+    const drawerFooterNormal = document.getElementById('drawer-footer-normal');
+    const drawerFooterDelete = document.getElementById('drawer-footer-delete');
+    const btnRequestDelete = document.getElementById('btn-request-delete');
+    const btnCancelDelete = document.getElementById('btn-cancel-delete');
+    const btnConfirmDelete = document.getElementById('btn-confirm-delete');
+    const drawerCalHint = document.getElementById('drawer-cal-hint');
+
+    const paletteModal = document.getElementById('palette-modal');
+    const paletteInput = document.getElementById('palette-input');
+    const paletteResults = document.getElementById('palette-results');
+    const toastBox = document.getElementById('toast-box');
+
+    const DAY_MS = 86400000;
+    const STORAGE_KEY = 'astra_observatory_v3';
+
+    const StorageAdapter = {
+      async load() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return { stars: [], edges: [] };
+          const parsed = JSON.parse(raw);
+          if (!parsed || !Array.isArray(parsed.stars) || !Array.isArray(parsed.edges)) {
+            return { stars: [], edges: [] };
+          }
+          return parsed;
+        } catch (err) {
+          console.warn('Astra storage load fallback:', err);
+          return { stars: [], edges: [] };
+        }
+      },
+      async save(data) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            stars: data.stars.map(s => ({
+              id: s.id,
+              title: s.title,
+              isAnchor: !!s.isAnchor,
+              x: s.x,
+              y: s.y,
+              z: s.z,
+              createdAt: s.createdAt,
+              logs: s.logs || []
+            })),
+            edges: data.edges
+          }));
+        } catch (err) {
+          console.warn('Astra storage save skipped:', err);
+        }
+      }
+    };
+
+    // =========================================================================
+    // 2. APPLICATION STATE, CAMERA & TIMELAPSE STATE
+    // =========================================================================
+    let state = { stars: [], edges: [] };
+    let isEditMode = false;
+    let isCalibrationMode = false;
+    let isLogMilestone = false;
+    let isSkyTetherMode = false;
+    let editingLogId = null;
+    let pendingPhysicsSave = false;
+    let calSaveTimer = null;
+    let activeStarId = null;
+    let hoveredStarId = null;
+    let currentDensity = 0.08;
+    let telemetryGlitchUntil = 0;
+    let toastTimer = null;
+
+    const DEFAULT_CAM = {
+      yaw: 0.28,
+      pitch: 0.16,
+      dist: 780,
+      lookX: 0,
+      lookY: 0,
+      lookZ: 0
+    };
+
+    const camera = {
+      yaw: DEFAULT_CAM.yaw,
+      pitch: DEFAULT_CAM.pitch,
+      dist: DEFAULT_CAM.dist,
+      lookX: 0,
+      lookY: 0,
+      lookZ: 0,
+      velYaw: 0,
+      velPitch: 0,
+      velDist: 0,
+      targetYaw: DEFAULT_CAM.yaw,
+      targetPitch: DEFAULT_CAM.pitch,
+      targetDist: DEFAULT_CAM.dist,
+      targetLookX: 0,
+      targetLookY: 0,
+      targetLookZ: 0,
+      screenOffsetX: 0,
+      targetScreenOffsetX: 0,
+      gliding: false,
+      shakeX: 0,
+      shakeY: 0,
+      shakeDecay: 0
+    };
+
+    const timelapse = {
+      active: false,
+      paused: false,
+      scrubbing: false,
+      minT: 0,
+      maxT: 0,
+      currentT: 0,
+      lastT: 0,
+      progress: 0,
+      duration: 16500,
+      speed: 1,
+      lastFrameTime: 0,
+      recPhase: 0
+    };
+
+    // Pointer & mass-based drag interaction state
+    const pointer = {
+      down: false,
+      x: 0,
+      y: 0,
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+      moved: false,
+      mode: 'none', // 'orbit' | 'drag-star' | 'link-star'
+      starId: null,
+      dragTargetX: 0,
+      dragTargetY: 0,
+      dragTargetZ: 0
+    };
+
+    // Active star birth animations & cosmic-ray streaks
+    const activeIgnitions = [];
+    const cosmicRays = [];
+
+    // =========================================================================
+    // 3. SPECTRAL ACTIVITY ENGINE & POPULATED DEMO GENERATOR
+    // =========================================================================
+    const SPECTRAL_TIERS = [
+      { key: 'newborn', maxDays: null, name: 'Pure White', desc: 'Brand-new (0 logs)', label: 'NEWBORN · NEUTRAL WHITE', rgb: [255, 255, 255], hex: '#ffffff', brightness: 0.96, isHot: false, heat: 0.95 },
+      { key: 'active',  maxDays: 3,    name: 'Icy Blue',   desc: 'Active (0–3 days)',  label: 'ACTIVE · ICY BLUE',       rgb: [194, 224, 255], hex: '#c2e0ff', brightness: 1.0,  isHot: true,  heat: 1.0  },
+      { key: 'steady',  maxDays: 10,   name: 'Pale Yellow',desc: 'Steady (4–10 days)', label: 'STEADY · PALE YELLOW',    rgb: [255, 245, 204], hex: '#fff5cc', brightness: 0.92, isHot: true,  heat: 0.78 },
+      { key: 'cooling', maxDays: 21,   name: 'Soft Orange',desc: 'Cooling (11–21 days)',label: 'COOLING · SOFT ORANGE',  rgb: [248, 198, 152], hex: '#f8c698', brightness: 0.80, isHot: false, heat: 0.54 },
+      { key: 'fading',  maxDays: 45,   name: 'Dim Red',    desc: 'Fading (22–45 days)',label: 'FADING · DIM RED',        rgb: [218, 140, 132], hex: '#da8c84', brightness: 0.66, isHot: false, heat: 0.30 },
+      { key: 'dormant', maxDays: Infinity, name: 'Dusty Brown', desc: 'Dormant (>45 days)', label: 'DORMANT · DUSTY BROWN', rgb: [158, 126, 102], hex: '#9e7e66', brightness: 0.50, isHot: false, heat: 0.12 }
+    ];
+
+    function renderHelpSpectralLegend() {
+      if (!helpSpectralList) return;
+      helpSpectralList.innerHTML = '';
+      for (const tier of SPECTRAL_TIERS) {
+        const li = document.createElement('li');
+        li.className = 'flex items-center gap-2.5';
+        const dot = document.createElement('span');
+        dot.className = 'w-2.5 h-2.5 rounded-full shrink-0';
+        dot.style.backgroundColor = tier.hex;
+        if (tier.key !== 'dormant') dot.style.boxShadow = `0 0 8px ${tier.hex}`;
+        const textWrap = document.createElement('span');
+        const strong = document.createElement('strong');
+        strong.style.color = tier.hex;
+        strong.textContent = tier.name;
+        textWrap.appendChild(strong);
+        textWrap.appendChild(document.createTextNode(` — ${tier.desc}`));
+        li.appendChild(dot);
+        li.appendChild(textWrap);
+        helpSpectralList.appendChild(li);
+      }
+    }
+
+    function getSpectralProfile(star, referenceTime = Date.now()) {
+      const logs = star.logs || [];
+      if (logs.length === 0) {
+        const t = SPECTRAL_TIERS[0];
+        return { ...t, daysAgo: null, nextCoolingDays: null };
+      }
+      let newest = 0;
+      for (let i = 0; i < logs.length; i++) {
+        if (logs[i].timestamp > newest) newest = logs[i].timestamp;
+      }
+      const days = Math.max(0, (referenceTime - newest) / DAY_MS);
+
+      for (let i = 1; i < SPECTRAL_TIERS.length; i++) {
+        const tier = SPECTRAL_TIERS[i];
+        if (days <= tier.maxDays) {
+          const nextCoolingDays = Number.isFinite(tier.maxDays) ? Math.max(0, Math.ceil(tier.maxDays - days)) : null;
+          return { ...tier, daysAgo: days, nextCoolingDays };
+        }
+      }
+      const last = SPECTRAL_TIERS[SPECTRAL_TIERS.length - 1];
+      return { ...last, daysAgo: days, nextCoolingDays: null };
+    }
+
+    function getPopulatedDemoState() {
+      const now = Date.now();
+      const d = (days) => now - days * DAY_MS;
+
+      const stars = [
+        // Hobby 1: Photography (Active - Icy Blue)
+        {
+          id: 'photo', title: 'Photography', isAnchor: true,
+          x: -210, y: -65, z: 45, createdAt: d(140),
+          logs: [
+            { id: 'l1', note: 'Golden hour 50mm street walk', timestamp: d(1), milestone: false },
+            { id: 'l2', note: 'First manual exposure night series', timestamp: d(48), milestone: true }
+          ]
+        },
+        {
+          id: 'comp', title: 'Composition', isAnchor: false,
+          x: -315, y: -155, z: 90, createdAt: d(132),
+          logs: [{ id: 'l3', note: 'Negative space framing drills', timestamp: d(14), milestone: false }]
+        },
+        {
+          id: 'portraits', title: 'Street Portraits', isAnchor: false,
+          x: -295, y: 45, z: -20, createdAt: d(115),
+          logs: [{ id: 'l4', note: 'Candid shadow portraits downtown', timestamp: d(58), milestone: false }]
+        },
+
+        // Shared Sub-Skill: Color Grading (linked to BOTH Photography & Video Editing)
+        {
+          id: 'color', title: 'Color Grading', isAnchor: false,
+          x: -35, y: -10, z: 25, createdAt: d(104),
+          logs: [
+            { id: 'l5', note: 'Built custom Kodak 2383 film print LUT', timestamp: d(2), milestone: true },
+            { id: 'l6', note: 'Balanced skin tones under tungsten', timestamp: d(12), milestone: false }
+          ]
+        },
+
+        // Hobby 2: Video Editing (Steady - Pale Yellow)
+        {
+          id: 'video', title: 'Video Editing', isAnchor: true,
+          x: 155, y: -85, z: -45, createdAt: d(96),
+          logs: [
+            { id: 'l7', note: 'Cut 3-minute documentary trailer', timestamp: d(6), milestone: true }
+          ]
+        },
+        {
+          id: 'pacing', title: 'Pacing & Cuts', isAnchor: false,
+          x: 265, y: -160, z: -95, createdAt: d(84),
+          logs: [{ id: 'l8', note: 'J-cut and L-cut rhythm study', timestamp: d(29), milestone: false }]
+        },
+        {
+          id: 'motion', title: 'Motion Graphics', isAnchor: false,
+          x: 255, y: 20, z: 15, createdAt: d(76),
+          logs: [{ id: 'l9', note: 'Kinetic typography title sequence', timestamp: d(5), milestone: false }]
+        },
+
+        // Hobby 3: Coding (Active - Icy Blue)
+        {
+          id: 'coding', title: 'Creative Coding', isAnchor: true,
+          x: -55, y: 170, z: -80, createdAt: d(64),
+          logs: [
+            { id: 'l10', note: 'Optimized 3D canvas starfield to 60fps', timestamp: d(0.5), milestone: true },
+            { id: 'l11', note: 'Built spring-damped drag physics', timestamp: d(3), milestone: false }
+          ]
+        },
+        {
+          id: 'sysdesign', title: 'System Design', isAnchor: false,
+          x: -175, y: 230, z: -135, createdAt: d(52),
+          logs: [{ id: 'l12', note: 'Async storage adapter & graph schema', timestamp: d(16), milestone: false }]
+        },
+        // Brand-new 0-log pure white star (linked to Coding & Music)
+        {
+          id: 'webaudio', title: 'WebAudio Synth', isAnchor: false,
+          x: 90, y: 185, z: -20, createdAt: d(18),
+          logs: []
+        },
+
+        // Hobby 4: Music (Steady - Pale Yellow)
+        {
+          id: 'music', title: 'Music Production', isAnchor: true,
+          x: 210, y: 150, z: 95, createdAt: d(38),
+          logs: [{ id: 'l13', note: 'Layered ambient tape pads in minor', timestamp: d(7), milestone: false }]
+        },
+        {
+          id: 'theory', title: 'Music Theory', isAnchor: false,
+          x: 310, y: 215, z: 140, createdAt: d(28),
+          logs: [{ id: 'l14', note: 'Modal interchange chord progressions', timestamp: d(31), milestone: false }]
+        },
+        {
+          id: 'eartrain', title: 'Ear Training', isAnchor: false,
+          x: 160, y: 250, z: 160, createdAt: d(22),
+          logs: [{ id: 'l15', note: 'Interval recognition drills', timestamp: d(54), milestone: false }]
+        }
+      ];
+
+      const edges = [
+        { from: 'photo', to: 'comp' },
+        { from: 'photo', to: 'portraits' },
+        { from: 'photo', to: 'color' },
+        { from: 'video', to: 'color' },
+        { from: 'video', to: 'pacing' },
+        { from: 'video', to: 'motion' },
+        { from: 'coding', to: 'sysdesign' },
+        { from: 'coding', to: 'webaudio' },
+        { from: 'music', to: 'webaudio' },
+        { from: 'music', to: 'theory' },
+        { from: 'music', to: 'eartrain' }
+      ];
+
+      return { stars, edges };
+    }
+
+    // =========================================================================
+    // 4. GRAPH HELPERS & MULTI-PARENT CONSTELLATION QUERIES
+    // =========================================================================
+    function getStarById(id) {
+      for (let i = 0; i < state.stars.length; i++) {
+        if (state.stars[i].id === id) return state.stars[i];
+      }
+      return null;
+    }
+
+    function getNeighborIds(starId, edgesList = state.edges) {
+      const set = new Set();
+      for (let i = 0; i < edgesList.length; i++) {
+        const e = edgesList[i];
+        if (e.from === starId) set.add(e.to);
+        else if (e.to === starId) set.add(e.from);
+      }
+      return Array.from(set);
+    }
+
+    function getConnectedClusterIds(starId, edgesList = state.edges) {
+      const visited = new Set([starId]);
+      const queue = [starId];
+      while (queue.length > 0) {
+        const curr = queue.shift();
+        for (let i = 0; i < edgesList.length; i++) {
+          const e = edgesList[i];
+          let next = null;
+          if (e.from === curr) next = e.to;
+          else if (e.to === curr) next = e.from;
+          if (next && !visited.has(next)) {
+            visited.add(next);
+            queue.push(next);
+          }
+        }
+      }
+      return visited;
+    }
+
+    function getStarMass(star) {
+      const logWeight = Math.min(8, (star.logs ? star.logs.length : 0));
+      const base = star.isAnchor ? 3.2 : 1.15;
+      return base + logWeight * 0.24;
+    }
+
+    function getStarVisualMetrics(star, refTime) {
+      const spec = getSpectralProfile(star, refTime);
+      const logCount = star.logs ? star.logs.length : 0;
+      const milestones = (star.logs || []).filter(l => l.milestone).length;
+      const coreRadius = (star.isAnchor ? 4.4 : 2.5) + Math.min(3.0, logCount * 0.45) + milestones * 0.55;
+      const haloRadius = coreRadius * (star.isAnchor ? 8.2 : 6.4);
+      const spikeLen = star.isAnchor ? coreRadius * 2.4 : (milestones > 0 ? coreRadius * 1.9 : 0);
+      return {
+        spec,
+        coreRadius,
+        haloRadius,
+        haloAlpha: (star.isAnchor ? 0.58 : 0.44) * spec.brightness,
+        spikeLen
+      };
+    }
+
+    function ensurePhysicsFields(star) {
+      if (typeof star.vx !== 'number') star.vx = 0;
+      if (typeof star.vy !== 'number') star.vy = 0;
+      if (typeof star.vz !== 'number') star.vz = 0;
+      if (typeof star.tension !== 'number') star.tension = 0;
+    }
+
+    // =========================================================================
+    // 5A. HD OPTIMIZED 60FPS CELESTIAL SPHERE & 3D MID-FIELD STARS
+    // =========================================================================
+    let grainPattern = null;
+    const ambientStars = [];
+    const galacticClouds = [];
+    const galacticSprites = {};
+    const interstitialStars = [];
+    const midfieldStars = [];
+    const interstitialHaze = [];
+    const distantArtifacts = [];
+    const glowSpriteCache = Object.create(null);
+
+    function makeSeededRand(seedInit) {
+      let s = seedInit;
+      return () => {
+        s = (s * 16807) % 2147483647;
+        return (s - 1) / 2147483646;
+      };
+    }
+
+    function getGlowSprite(r, g, b) {
+      const key = `${r},${g},${b}`;
+      if (glowSpriteCache[key]) return glowSpriteCache[key];
+      const size = 64;
+      const half = 32;
+      const off = document.createElement('canvas');
+      off.width = off.height = size;
+      const gctx = off.getContext('2d');
+      const grad = gctx.createRadialGradient(half, half, 0, half, half, half);
+      grad.addColorStop(0, `rgba(${r},${g},${b},1)`);
+      grad.addColorStop(0.38, `rgba(${r},${g},${b},0.36)`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, size, size);
+      glowSpriteCache[key] = off;
+      return off;
+    }
+
+    function normalizeVec3(x, y, z) {
+      const len = Math.hypot(x, y, z) || 1;
+      return { x: x / len, y: y / len, z: z / len };
+    }
+
+    function applyGalacticTilt(x, y, z) {
+      const tiltX = 0.50;
+      const tiltZ = -0.34;
+      const y1 = y * Math.cos(tiltX) - z * Math.sin(tiltX);
+      const z1 = y * Math.sin(tiltX) + z * Math.cos(tiltX);
+      const x2 = x * Math.cos(tiltZ) - y1 * Math.sin(tiltZ);
+      const y2 = x * Math.sin(tiltZ) + y1 * Math.cos(tiltZ);
+      return { x: x2, y: y2, z: z1 };
+    }
+
+    function buildFilmGrainTexture() {
+      const size = 128;
+      const off = document.createElement('canvas');
+      off.width = off.height = size;
+      const octx = off.getContext('2d');
+      const img = octx.createImageData(size, size);
+      const data = img.data;
+      const rand = makeSeededRand(1337);
+      for (let i = 0; i < data.length; i += 4) {
+        const v = Math.floor(rand() * 255);
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+        data[i + 3] = 18;
+      }
+      octx.putImageData(img, 0, 0);
+      grainPattern = ctx.createPattern(off, 'repeat');
+    }
+
+    function buildSoftCloudSprite(seed, rgb, darkRift = false) {
+      const size = 160;
+      const half = size * 0.5;
+      const off = document.createElement('canvas');
+      off.width = off.height = size;
+      const octx = off.getContext('2d');
+      const rand = makeSeededRand(seed);
+      const [r, g, b] = rgb;
+
+      for (let i = 0; i < 32; i++) {
+        const ang = rand() * Math.PI * 2;
+        const dist = Math.pow(rand(), 0.72) * half * 0.56;
+        const px = half + Math.cos(ang) * dist;
+        const py = half + Math.sin(ang) * dist * 0.62;
+        const pr = 18 + rand() * 34;
+        const a = darkRift ? (0.055 + rand() * 0.06) : (0.02 + rand() * 0.026);
+        const grad = octx.createRadialGradient(px, py, 0, px, py, pr);
+        grad.addColorStop(0, `rgba(${r},${g},${b},${a})`);
+        grad.addColorStop(0.45, `rgba(${r},${g},${b},${a * 0.42})`);
+        grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+        octx.fillStyle = grad;
+        octx.beginPath();
+        octx.arc(px, py, pr, 0, Math.PI * 2);
+        octx.fill();
+      }
+
+      if (!darkRift) {
+        octx.globalCompositeOperation = 'destination-out';
+        for (let i = 0; i < 10; i++) {
+          const px = half + (rand() - 0.5) * half * 0.95;
+          const py = half + (rand() - 0.5) * half * 0.55;
+          const pr = 9 + rand() * 17;
+          const grad = octx.createRadialGradient(px, py, 0, px, py, pr);
+          grad.addColorStop(0, `rgba(0,0,0,${0.26 + rand() * 0.30})`);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          octx.fillStyle = grad;
+          octx.beginPath();
+          octx.arc(px, py, pr, 0, Math.PI * 2);
+          octx.fill();
+        }
+      }
+      return off;
+    }
+
+    function buildAstrophotographyTextures() {
+      galacticSprites.warmCore = buildSoftCloudSprite(9137, [224, 198, 168], false);
+      galacticSprites.coolArm  = buildSoftCloudSprite(9241, [126, 162, 212], false);
+      galacticSprites.dustRose = buildSoftCloudSprite(9377, [156, 108, 114], false);
+      galacticSprites.slateMist = buildSoftCloudSprite(9419, [104, 134, 166], false);
+      galacticSprites.darkRift = buildSoftCloudSprite(9491, [4, 5, 8], true);
+
+      galacticClouds.length = 0;
+      const rand = makeSeededRand(9613);
+
+      const cloudCount = 18;
+      for (let i = 0; i < cloudCount; i++) {
+        const theta = (i / cloudCount) * Math.PI * 2 + (rand() - 0.5) * 0.12;
+        const coreProximity = Math.max(0, Math.cos(theta - 0.32));
+        const lat = (rand() - 0.5) * (0.12 + coreProximity * 0.10);
+
+        const rawX = Math.cos(theta) * Math.cos(lat);
+        const rawY = Math.sin(lat);
+        const rawZ = Math.sin(theta) * Math.cos(lat);
+        const tilted = applyGalacticTilt(rawX, rawY, rawZ);
+        const dir = normalizeVec3(tilted.x, tilted.y, tilted.z);
+
+        let sprite = galacticSprites.coolArm;
+        if (coreProximity > 0.62) sprite = galacticSprites.warmCore;
+        else if (rand() < 0.26) sprite = galacticSprites.dustRose;
+
+        galacticClouds.push({
+          ux: dir.x, uy: dir.y, uz: dir.z,
+          radius: (180 + rand() * 110) * (0.85 + coreProximity * 0.30),
+          tilt: rand() * Math.PI,
+          squash: 0.48 + rand() * 0.24,
+          alpha: (0.24 + coreProximity * 0.24) * (0.8 + rand() * 0.3),
+          additive: true,
+          sprite
+        });
+
+        if (i % 3 === 0) {
+          const riftRawX = Math.cos(theta + 0.03) * Math.cos(lat * 0.35);
+          const riftRawY = Math.sin(lat * 0.35);
+          const riftRawZ = Math.sin(theta + 0.03) * Math.cos(lat * 0.35);
+          const riftTilted = applyGalacticTilt(riftRawX, riftRawY, riftRawZ);
+          const riftDir = normalizeVec3(riftTilted.x, riftTilted.y, riftTilted.z);
+
+          galacticClouds.push({
+            ux: riftDir.x, uy: riftDir.y, uz: riftDir.z,
+            radius: 120 + rand() * 75,
+            tilt: rand() * Math.PI,
+            squash: 0.38 + rand() * 0.18,
+            alpha: 0.46 + coreProximity * 0.24,
+            additive: false,
+            sprite: galacticSprites.darkRift
+          });
+        }
+      }
+
+      for (let i = 0; i < 5; i++) {
+        const u = rand();
+        const v = rand();
+        const theta = u * Math.PI * 2;
+        const phi = Math.acos(2 * v - 1);
+        const dir = normalizeVec3(
+          Math.sin(phi) * Math.cos(theta),
+          Math.sin(phi) * Math.sin(theta),
+          Math.cos(phi)
+        );
+        galacticClouds.push({
+          ux: dir.x, uy: dir.y, uz: dir.z,
+          radius: 210 + rand() * 120,
+          tilt: rand() * Math.PI,
+          squash: 0.62 + rand() * 0.22,
+          alpha: 0.13 + rand() * 0.07,
+          additive: true,
+          sprite: galacticSprites.slateMist
+        });
+      }
+    }
+
+    function generateAmbient3DStars() {
+      ambientStars.length = 0;
+      const rand = makeSeededRand(4219);
+
+      const pickSpectralRgb = (rVal) => {
+        if (rVal < 0.14) return [182, 214, 255];
+        if (rVal < 0.52) return [242, 246, 255];
+        if (rVal < 0.78) return [255, 244, 224];
+        if (rVal < 0.93) return [255, 218, 176];
+        return [244, 186, 166];
+      };
+
+      for (let i = 0; i < 360; i++) {
+        const u = rand();
+        const v = rand();
+        const theta = u * Math.PI * 2;
+        const phi = Math.acos(2 * v - 1);
+        const dir = normalizeVec3(
+          Math.sin(phi) * Math.cos(theta),
+          Math.sin(phi) * Math.sin(theta),
+          Math.cos(phi)
+        );
+
+        const isGuideStar = rand() < 0.045;
+        ambientStars.push({
+          ux: dir.x, uy: dir.y, uz: dir.z,
+          size: isGuideStar ? (1.25 + rand() * 0.7) : (0.4 + Math.pow(rand(), 2.8) * 1.1),
+          alpha: isGuideStar ? (0.68 + rand() * 0.26) : (0.16 + Math.pow(rand(), 1.8) * 0.56),
+          threshold: isGuideStar ? rand() * 0.35 : Math.pow(rand(), 1.25) * 0.85,
+          twinkles: rand() < 0.25,
+          speed: 0.0011 + rand() * 0.0028,
+          phase: rand() * Math.PI * 2,
+          hasHalo: isGuideStar,
+          hasGlint: isGuideStar,
+          rgb: pickSpectralRgb(rand())
+        });
+      }
+
+      for (let i = 0; i < 540; i++) {
+        const theta = rand() * Math.PI * 2;
+        const coreProximity = Math.max(0, Math.cos(theta - 0.32));
+        let lat = ((rand() + rand() + rand()) / 3 - 0.5) * (0.44 + coreProximity * 0.22);
+        if (Math.abs(lat) < 0.03 && coreProximity > 0.18 && rand() < 0.76) {
+          lat += (lat >= 0 ? 0.044 : -0.044);
+        }
+        const rawX = Math.cos(theta) * Math.cos(lat);
+        const rawY = Math.sin(lat);
+        const rawZ = Math.sin(theta) * Math.cos(lat);
+        const tilted = applyGalacticTilt(rawX, rawY, rawZ);
+        const dir = normalizeVec3(tilted.x, tilted.y, tilted.z);
+
+        const rgb = coreProximity > 0.52 && rand() < 0.48
+          ? [254, 236, 206]
+          : pickSpectralRgb(rand());
+
+        ambientStars.push({
+          ux: dir.x, uy: dir.y, uz: dir.z,
+          size: 0.35 + Math.pow(rand(), 3.2) * 0.92,
+          alpha: (0.14 + Math.pow(rand(), 1.7) * 0.44) * (0.7 + coreProximity * 0.55),
+          threshold: 0.10 + Math.pow(rand(), 1.25) * 0.76,
+          twinkles: rand() < 0.14,
+          speed: 0.001 + rand() * 0.0022,
+          phase: rand() * Math.PI * 2,
+          hasHalo: false,
+          hasGlint: false,
+          rgb
+        });
+      }
+    }
+
+    function generateInterstitialField() {
+      interstitialStars.length = 0;
+      midfieldStars.length = 0;
+      interstitialHaze.length = 0;
+      const rand = makeSeededRand(8831);
+
+      const pickInterstitialRgb = (v) => {
+        if (v < 0.20) return [188, 218, 255];
+        if (v < 0.65) return [236, 242, 252];
+        if (v < 0.88) return [252, 240, 218];
+        return [238, 206, 178];
+      };
+
+      // 1. 3D stars floating directly between hobby constellations
+      for (let i = 0; i < 115; i++) {
+        const spread = i < 80 ? 1.0 : 1.55;
+        const x = (rand() + rand() - 1) * 430 * spread;
+        const y = (rand() + rand() - 1) * 300 * spread;
+        const z = (rand() + rand() - 1) * 260 * spread;
+
+        interstitialStars.push({
+          x, y, z,
+          size: 0.45 + Math.pow(rand(), 2.6) * 1.1,
+          alpha: 0.18 + Math.pow(rand(), 1.6) * 0.42,
+          twinkles: rand() < 0.30,
+          speed: 0.0014 + rand() * 0.0028,
+          phase: rand() * Math.PI * 2,
+          rgb: pickInterstitialRgb(rand())
+        });
+      }
+
+      // 2. Scattered 3D mid-field stars bridging hobbies to the deep skybox (r = 420..2500)
+      for (let i = 0; i < 260; i++) {
+        const u = rand();
+        const v = rand();
+        const theta = u * Math.PI * 2;
+        const phi = Math.acos(2 * v - 1);
+        const tDepth = Math.pow(rand(), 0.78);
+        const radius = 420 + tDepth * 2080;
+
+        midfieldStars.push({
+          x: Math.sin(phi) * Math.cos(theta) * radius,
+          y: Math.sin(phi) * Math.sin(theta) * radius,
+          z: Math.cos(phi) * radius,
+          size: 0.45 + Math.pow(rand(), 2.4) * 1.2,
+          alpha: (0.16 + Math.pow(rand(), 1.5) * 0.48) * (1 - tDepth * 0.25),
+          twinkles: rand() < 0.24,
+          speed: 0.0011 + rand() * 0.0026,
+          phase: rand() * Math.PI * 2,
+          hasHalo: rand() < 0.05,
+          rgb: pickInterstitialRgb(rand())
+        });
+      }
+
+      // 3. Lean 3D haze puffs suspended in the hobby volume & mid-field
+      const hazePool = [galacticSprites.slateMist, galacticSprites.coolArm, galacticSprites.warmCore];
+      for (let i = 0; i < 6; i++) {
+        interstitialHaze.push({
+          x: (rand() - 0.5) * 760,
+          y: (rand() - 0.5) * 500,
+          z: (rand() - 0.5) * 360,
+          radius: 125 + rand() * 120,
+          tilt: rand() * Math.PI,
+          squash: 0.58 + rand() * 0.30,
+          alpha: 0.065 + rand() * 0.055,
+          sprite: hazePool[i % hazePool.length]
+        });
+      }
+      for (let i = 0; i < 4; i++) {
+        const theta = rand() * Math.PI * 2;
+        const phi = Math.acos(2 * rand() - 1);
+        const radius = 620 + rand() * 780;
+        interstitialHaze.push({
+          x: Math.sin(phi) * Math.cos(theta) * radius,
+          y: Math.sin(phi) * Math.sin(theta) * radius,
+          z: Math.cos(phi) * radius,
+          radius: 190 + rand() * 150,
+          tilt: rand() * Math.PI,
+          squash: 0.54 + rand() * 0.32,
+          alpha: 0.05 + rand() * 0.045,
+          sprite: hazePool[(i + 1) % hazePool.length]
+        });
+      }
+    }
+
+    function createArtifactSprite(kind, seed, colorRgb = [180, 190, 210]) {
+      const size = 256;
+      const half = size * 0.5;
+      const off = document.createElement('canvas');
+      off.width = off.height = size;
+      const octx = off.getContext('2d');
+      const rand = makeSeededRand(seed);
+      const sScale = 0.5;
+
+      if (kind === 'spiral') {
+        const core = octx.createRadialGradient(half, half, 0, half, half, half * 0.34);
+        core.addColorStop(0, 'rgba(255,244,224,0.52)');
+        core.addColorStop(0.32, 'rgba(232,216,194,0.18)');
+        core.addColorStop(1, 'rgba(0,0,0,0)');
+        octx.fillStyle = core;
+        octx.beginPath();
+        octx.arc(half, half, half * 0.34, 0, Math.PI * 2);
+        octx.fill();
+
+        for (let arm = 0; arm < 2; arm++) {
+          const baseAng = arm * Math.PI;
+          for (let i = 0; i < 68; i++) {
+            const t = i / 68;
+            const ang = baseAng + t * 3.45 + (rand() - 0.5) * 0.28;
+            const rad = (14 + t * (half * 0.80 / sScale) + (rand() - 0.5) * 20) * sScale;
+            const px = half + Math.cos(ang) * rad;
+            const py = half + Math.sin(ang) * rad;
+            const pr = (12 + rand() * 26) * sScale;
+            const pa = (1 - t * 0.78) * (0.028 + rand() * 0.042);
+            const g = octx.createRadialGradient(px, py, 0, px, py, pr);
+            g.addColorStop(0, t < 0.3 ? `rgba(240,224,198,${pa})` : `rgba(182,208,242,${pa})`);
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            octx.fillStyle = g;
+            octx.beginPath();
+            octx.arc(px, py, pr, 0, Math.PI * 2);
+            octx.fill();
+          }
+        }
+
+        for (let i = 0; i < 320; i++) {
+          const arm = i % 2;
+          const t = Math.pow(rand(), 0.82);
+          const spread = (rand() - 0.5) * (0.48 + t * 0.6);
+          const ang = arm * Math.PI + t * 3.45 + spread;
+          const rad = (t * half * 0.86) + (rand() - 0.5) * 9;
+          const px = half + Math.cos(ang) * rad;
+          const py = half + Math.sin(ang) * rad;
+          const r = 0.35 + rand() * 0.7;
+          const a = (1 - t * 0.68) * (0.12 + rand() * 0.34);
+          const isKnot = t > 0.25 && t < 0.75 && rand() < 0.04;
+          octx.fillStyle = isKnot
+            ? `rgba(232,148,158,${a * 0.9})`
+            : (t < 0.26 ? `rgba(252,238,214,${a})` : `rgba(206,224,248,${a})`);
+          octx.beginPath();
+          octx.arc(px, py, isKnot ? r * 1.5 : r, 0, Math.PI * 2);
+          octx.fill();
+        }
+      } else if (kind === 'edge-on') {
+        octx.save();
+        octx.translate(half, half);
+        octx.scale(1, 0.13);
+        const disk = octx.createRadialGradient(0, 0, 0, 0, 0, half * 0.92);
+        disk.addColorStop(0, 'rgba(252,240,218,0.48)');
+        disk.addColorStop(0.28, 'rgba(218,228,244,0.22)');
+        disk.addColorStop(0.68, 'rgba(176,196,224,0.06)');
+        disk.addColorStop(1, 'rgba(0,0,0,0)');
+        octx.fillStyle = disk;
+        octx.beginPath();
+        octx.arc(0, 0, half * 0.92, 0, Math.PI * 2);
+        octx.fill();
+        octx.restore();
+
+        const core = octx.createRadialGradient(half, half, 0, half, half, half * 0.20);
+        core.addColorStop(0, 'rgba(255,246,226,0.46)');
+        core.addColorStop(0.45, 'rgba(236,222,200,0.14)');
+        core.addColorStop(1, 'rgba(0,0,0,0)');
+        octx.fillStyle = core;
+        octx.beginPath();
+        octx.arc(half, half, half * 0.20, 0, Math.PI * 2);
+        octx.fill();
+
+        for (let i = 0; i < 180; i++) {
+          const dx = (rand() - 0.5) * size * 0.86;
+          const falloff = Math.max(0, 1 - Math.abs(dx) / (half * 0.88));
+          const dy = (rand() - 0.5) * 14 * falloff;
+          const a = falloff * (0.10 + rand() * 0.28);
+          octx.fillStyle = `rgba(232,238,248,${a})`;
+          octx.beginPath();
+          octx.arc(half + dx, half + dy, 0.35 + rand() * 0.55, 0, Math.PI * 2);
+          octx.fill();
+        }
+
+        octx.globalCompositeOperation = 'destination-out';
+        for (let i = 0; i < 24; i++) {
+          const px = half + (rand() - 0.5) * size * 0.78;
+          const py = half + (rand() - 0.5) * 2.5;
+          const pr = 3.5 + rand() * 6;
+          const g = octx.createRadialGradient(px, py, 0, px, py, pr);
+          g.addColorStop(0, `rgba(0,0,0,${0.44 + rand() * 0.34})`);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          octx.fillStyle = g;
+          octx.beginPath();
+          octx.arc(px, py, pr, 0, Math.PI * 2);
+          octx.fill();
+        }
+      } else if (kind === 'gas-cloud') {
+        const [r, gCol, b] = colorRgb;
+        for (let i = 0; i < 40; i++) {
+          const px = half + (rand() - 0.5) * half * 1.15;
+          const py = half + (rand() - 0.5) * half * 0.88;
+          const pr = 18 + rand() * 44;
+          const a = 0.018 + rand() * 0.028;
+          const grad = octx.createRadialGradient(px, py, 0, px, py, pr);
+          grad.addColorStop(0, `rgba(${r},${gCol},${b},${a})`);
+          grad.addColorStop(0.5, `rgba(${r},${gCol},${b},${a * 0.38})`);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          octx.fillStyle = grad;
+          octx.beginPath();
+          octx.arc(px, py, pr, 0, Math.PI * 2);
+          octx.fill();
+        }
+        octx.globalCompositeOperation = 'destination-out';
+        for (let i = 0; i < 14; i++) {
+          const px = half + (rand() - 0.5) * half * 0.85;
+          const py = half + (rand() - 0.5) * half * 0.65;
+          const pr = 12 + rand() * 24;
+          const grad = octx.createRadialGradient(px, py, 0, px, py, pr);
+          grad.addColorStop(0, `rgba(0,0,0,${0.30 + rand() * 0.34})`);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          octx.fillStyle = grad;
+          octx.beginPath();
+          octx.arc(px, py, pr, 0, Math.PI * 2);
+          octx.fill();
+        }
+      } else if (kind === 'filament') {
+        const [r, gCol, b] = colorRgb;
+        octx.lineCap = 'round';
+        for (let strand = 0; strand < 14; strand++) {
+          const startAng = -0.92 + (rand() - 0.5) * 0.28;
+          const endAng = 0.92 + (rand() - 0.5) * 0.28;
+          const arcR = half * (0.56 + (rand() - 0.5) * 0.24);
+          const ox = half - arcR * 0.42 + (rand() - 0.5) * 12;
+          const oy = half + (rand() - 0.5) * 14;
+
+          octx.strokeStyle = `rgba(${r},${gCol},${b},${0.036 + rand() * 0.044})`;
+          octx.lineWidth = 4 + rand() * 7;
+          octx.beginPath();
+          octx.arc(ox, oy, arcR, startAng, endAng);
+          octx.stroke();
+
+          octx.strokeStyle = `rgba(${Math.min(255, r + 70)},${Math.min(255, gCol + 70)},${Math.min(255, b + 70)},${0.10 + rand() * 0.11})`;
+          octx.lineWidth = 0.6 + rand() * 0.9;
+          octx.beginPath();
+          octx.arc(ox, oy, arcR + (rand() - 0.5) * 3, startAng + 0.06, endAng - 0.06);
+          octx.stroke();
+        }
+      } else if (kind === 'pleiades') {
+        const sisters = [
+          { x: half - 31, y: half - 14, r: 1.9 },
+          { x: half - 7,  y: half - 28, r: 1.6 },
+          { x: half + 19, y: half - 7,  r: 2.2 },
+          { x: half + 3,  y: half + 17, r: 1.5 },
+          { x: half + 34, y: half + 13, r: 1.4 },
+          { x: half - 23, y: half + 22, r: 1.2 },
+          { x: half + 9,  y: half - 34, r: 1.1 }
+        ];
+        for (const st of sisters) {
+          const halo = octx.createRadialGradient(st.x, st.y, 0, st.x, st.y, 42);
+          halo.addColorStop(0, 'rgba(155,208,255,0.28)');
+          halo.addColorStop(0.35, 'rgba(115,172,240,0.09)');
+          halo.addColorStop(1, 'rgba(0,0,0,0)');
+          octx.fillStyle = halo;
+          octx.beginPath();
+          octx.arc(st.x, st.y, 42, 0, Math.PI * 2);
+          octx.fill();
+
+          const gl = st.r * 7.5;
+          octx.strokeStyle = 'rgba(215,236,255,0.45)';
+          octx.lineWidth = 0.6;
+          octx.beginPath();
+          octx.moveTo(st.x - gl, st.y); octx.lineTo(st.x + gl, st.y);
+          octx.moveTo(st.x, st.y - gl); octx.lineTo(st.x, st.y + gl);
+          octx.stroke();
+
+          octx.fillStyle = 'rgba(242,250,255,0.95)';
+          octx.beginPath();
+          octx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+          octx.fill();
+        }
+      }
+      return off;
+    }
+
+    function generateDistantArtifacts() {
+      distantArtifacts.length = 0;
+      const specs = [
+        { kind: 'spiral',    seed: 101, dir: [-0.62, -0.34, 0.71], radius: 135, tilt: -0.42, squash: 0.48, alpha: 0.34 },
+        { kind: 'edge-on',   seed: 202, dir: [0.68, 0.28, 0.68],   radius: 120, tilt: 0.24,  squash: 0.85, alpha: 0.34 },
+        { kind: 'gas-cloud', seed: 303, dir: [0.35, -0.48, 0.80],  radius: 210, tilt: 0.6,   squash: 0.68, alpha: 0.22, rgb: [82, 134, 152] },
+        { kind: 'gas-cloud', seed: 404, dir: [-0.74, 0.36, -0.56], radius: 220, tilt: -0.3,  squash: 0.64, alpha: 0.20, rgb: [132, 72, 82] },
+        { kind: 'filament',  seed: 505, dir: [-0.18, 0.46, -0.87], radius: 155, tilt: 0.85,  squash: 0.82, alpha: 0.28, rgb: [98, 156, 186] },
+        { kind: 'pleiades',  seed: 606, dir: [0.58, -0.22, -0.78], radius: 95,  tilt: 0.12,  squash: 1.0,  alpha: 0.42 },
+        { kind: 'gas-cloud', seed: 707, dir: [-0.28, -0.68, -0.68],radius: 210, tilt: 1.1,   squash: 0.66, alpha: 0.18, rgb: [128, 102, 74] }
+      ];
+      for (const sp of specs) {
+        const u = normalizeVec3(sp.dir[0], sp.dir[1], sp.dir[2]);
+        distantArtifacts.push({
+          ux: u.x, uy: u.y, uz: u.z,
+          radius: sp.radius,
+          tilt: sp.tilt,
+          squash: sp.squash,
+          alpha: sp.alpha,
+          sprite: createArtifactSprite(sp.kind, sp.seed, sp.rgb)
+        });
+      }
+    }
+
+    // =========================================================================
+    // 6. VIEWPORT SIZING & 3D PERSPECTIVE PROJECTION MATH
+    // =========================================================================
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let cachedVignetteGrad = null;
+
+    function resizeCanvas() {
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.floor(viewW * dpr);
+      canvas.height = Math.floor(viewH * dpr);
+      canvas.style.width = `${viewW}px`;
+      canvas.style.height = `${viewH}px`;
+
+      const maxDim = Math.max(viewW, viewH);
+      cachedVignetteGrad = ctx.createRadialGradient(
+        viewW * 0.5, viewH * 0.5, maxDim * 0.32,
+        viewW * 0.5, viewH * 0.5, maxDim * 0.82
+      );
+      cachedVignetteGrad.addColorStop(0, 'rgba(6,7,9,0)');
+      cachedVignetteGrad.addColorStop(1, 'rgba(2,2,4,0.88)');
+    }
+
+    function getCameraBasis() {
+      const cy = Math.cos(camera.yaw);
+      const sy = Math.sin(camera.yaw);
+      const cp = Math.cos(camera.pitch);
+      const sp = Math.sin(camera.pitch);
+
+      const camX = camera.lookX + camera.dist * cp * sy;
+      const camY = camera.lookY + camera.dist * sp;
+      const camZ = camera.lookZ + camera.dist * cp * cy;
+
+      const fwdX = -cp * sy;
+      const fwdY = -sp;
+      const fwdZ = -cp * cy;
+
+      const rightX = cy;
+      const rightY = 0;
+      const rightZ = -sy;
+
+      const upX = -sp * sy;
+      const upY = cp;
+      const upZ = -sp * cy;
+
+      const fov = Math.min(viewW, viewH) * 0.92;
+      return { camX, camY, camZ, fwdX, fwdY, fwdZ, rightX, rightY, rightZ, upX, upY, upZ, fov };
+    }
+
+    function project3D(wx, wy, wz, basis) {
+      const dx = wx - basis.camX;
+      const dy = wy - basis.camY;
+      const dz = wz - basis.camZ;
+
+      const camZ = dx * basis.fwdX + dy * basis.fwdY + dz * basis.fwdZ;
+      if (camZ < 20) return null;
+
+      const camX = dx * basis.rightX + dy * basis.rightY + dz * basis.rightZ;
+      const camY = dx * basis.upX + dy * basis.upY + dz * basis.upZ;
+      const scale = basis.fov / camZ;
+
+      return {
+        sx: viewW * 0.5 + camera.screenOffsetX + camX * scale + camera.shakeX,
+        sy: viewH * 0.5 - camY * scale + camera.shakeY,
+        camZ,
+        scale
+      };
+    }
+
+    function projectSkyDirection(ux, uy, uz, basis) {
+      const dotF = ux * basis.fwdX + uy * basis.fwdY + uz * basis.fwdZ;
+      if (dotF <= 0.14) return null;
+      const dotR = ux * basis.rightX + uy * basis.rightY + uz * basis.rightZ;
+      const dotU = ux * basis.upX + uy * basis.upY + uz * basis.upZ;
+      const scale = basis.fov / (dotF * 900);
+      const edgeFade = Math.min(1, (dotF - 0.14) / 0.24);
+      return {
+        sx: viewW * 0.5 + (dotR / dotF) * basis.fov + camera.shakeX * 0.25,
+        sy: viewH * 0.5 - (dotU / dotF) * basis.fov + camera.shakeY * 0.25,
+        scale,
+        edgeFade
+      };
+    }
+
+    function screenDeltaToWorld3D(dxScreen, dyScreen, camZ, basis) {
+      const worldPerPx = camZ / basis.fov;
+      return {
+        dx: (dxScreen * basis.rightX - dyScreen * basis.upX) * worldPerPx,
+        dy: (dxScreen * basis.rightY - dyScreen * basis.upY) * worldPerPx,
+        dz: (dxScreen * basis.rightZ - dyScreen * basis.upZ) * worldPerPx
+      };
+    }
+
+    // =========================================================================
+    // 7. CHAOTIC LIGHTWEIGHT STAR IGNITION & COSMIC RAYS
+    // =========================================================================
+    function triggerStarIgnition(starId, isMajor = true) {
+      const sparkCount = isMajor ? 32 : 14;
+      const sparks = [];
+      for (let i = 0; i < sparkCount; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const speed = (isMajor ? 2.4 : 1.5) + Math.random() * (isMajor ? 5.2 : 2.8);
+        sparks.push({
+          ang,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
+          x: 0,
+          y: 0,
+          len: 5 + Math.random() * (isMajor ? 14 : 7),
+          drag: 0.91 + Math.random() * 0.05
+        });
+      }
+      const dashes = [];
+      const dashCount = isMajor ? 18 : 8;
+      for (let i = 0; i < dashCount; i++) {
+        dashes.push({
+          ang: (i / dashCount) * Math.PI * 2,
+          r: isMajor ? (52 + Math.random() * 24) : (24 + Math.random() * 12)
+        });
+      }
+
+      activeIgnitions.push({
+        starId,
+        isMajor,
+        startTime: performance.now(),
+        duration: isMajor ? 1800 : 750,
+        flashed: false,
+        sparks,
+        dashes
+      });
+      telemetryGlitchUntil = performance.now() + (isMajor ? 450 : 180);
+    }
+
+    function maybeSpawnCosmicRay(now) {
+      if (state.stars.length === 0 || cosmicRays.length >= 2) return;
+      if (Math.random() < 0.0035) {
+        const x0 = Math.random() * viewW;
+        const y0 = Math.random() * viewH * 0.7;
+        const ang = (Math.random() < 0.5 ? 0.35 : 2.75) + (Math.random() - 0.5) * 0.35;
+        const speed = 16 + Math.random() * 14;
+        cosmicRays.push({
+          x: x0, y: y0,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
+          len: 42 + Math.random() * 56,
+          life: 0,
+          maxLife: 18 + Math.random() * 14
+        });
+      }
+    }
+
+    // =========================================================================
+    // 8. PROGRESSIVE HOBBY MIDPOINT, PHYSICS & SNAPSHOT HELPERS
+    // =========================================================================
+    function getHobbyAnchorsCenter(starsList) {
+      if (!starsList || starsList.length === 0) {
+        return { x: 0, y: 0, z: 0, boundingRadius: 280 };
+      }
+
+      const anchors = starsList.filter(s => s.isAnchor);
+      const group = anchors.length > 0 ? anchors : starsList;
+
+      let sumX = 0, sumY = 0, sumZ = 0;
+      for (let i = 0; i < group.length; i++) {
+        sumX += group[i].x;
+        sumY += group[i].y;
+        sumZ += group[i].z;
+      }
+
+      const x = sumX / group.length;
+      const y = sumY / group.length;
+      const z = sumZ / group.length;
+
+      let boundingRadius = 0;
+      for (let i = 0; i < starsList.length; i++) {
+        const s = starsList[i];
+        const d = Math.hypot(s.x - x, s.y - y, s.z - z);
+        if (d > boundingRadius) boundingRadius = d;
+      }
+
+      return { x, y, z, boundingRadius: Math.max(160, boundingRadius) };
+    }
+
+    function centerOnAllHobbies() {
+      if (state.stars.length === 0) return;
+      const c = getHobbyAnchorsCenter(state.stars);
+
+      camera.velYaw = camera.velPitch = camera.velDist = 0;
+      camera.targetLookX = c.x;
+      camera.targetLookY = c.y;
+      camera.targetLookZ = c.z;
+      camera.targetYaw = camera.yaw;
+      camera.targetPitch = DEFAULT_CAM.pitch;
+      camera.targetDist = Math.max(660, Math.min(1180, c.boundingRadius * 2.15));
+      camera.gliding = true;
+      telemetryGlitchUntil = performance.now() + 180;
+      showToast('Centered on hobby midpoint');
+    }
+
+    function computeVisibleSnapshot() {
+      if (!timelapse.active) {
+        return { stars: state.stars, edges: state.edges, refTime: Date.now() };
+      }
+      const visStars = [];
+      const visIds = new Set();
+      for (let i = 0; i < state.stars.length; i++) {
+        const s = state.stars[i];
+        if (s.createdAt <= timelapse.currentT) {
+          visIds.add(s.id);
+          visStars.push({
+            ...s,
+            logs: (s.logs || []).filter(l => l.timestamp <= timelapse.currentT)
+          });
+        }
+      }
+      const visEdges = state.edges.filter(e => visIds.has(e.from) && visIds.has(e.to));
+      return { stars: visStars, edges: visEdges, refTime: timelapse.currentT };
+    }
+
+    function computeTargetDensity(visibleCount) {
+      if (visibleCount === 0) return 0.08;
+      return Math.min(1.0, 0.25 + visibleCount * 0.065);
+    }
+
+    function stepStarPhysics(dtScale = 1) {
+      let maxTension = 0;
+      let anyMoving = false;
+      for (let i = 0; i < state.stars.length; i++) {
+        const s = state.stars[i];
+        ensurePhysicsFields(s);
+
+        if (pointer.down && pointer.mode === 'drag-star' && pointer.starId === s.id) {
+          const mass = getStarMass(s);
+          // Bigger stars feel noticeably heavier and lag smoothly behind the cursor
+          const stiffness = 1 - Math.pow(1 - 0.28 / Math.sqrt(mass), dtScale);
+          const dx = (pointer.dragTargetX - s.x) * stiffness;
+          const dy = (pointer.dragTargetY - s.y) * stiffness;
+          const dz = (pointer.dragTargetZ - s.z) * stiffness;
+
+          s.x += dx;
+          s.y += dy;
+          s.z += dz;
+          s.vx = dx / Math.max(0.01, dtScale);
+          s.vy = dy / Math.max(0.01, dtScale);
+          s.vz = dz / Math.max(0.01, dtScale);
+          s.tension = Math.min(1, Math.hypot(s.vx, s.vy, s.vz) * 0.14);
+
+          // Barely-noticed gravitational tug on connected sub-nodes (~12%, or ~5% if shared across multiple parents)
+          const neighbors = getNeighborIds(s.id);
+          for (let j = 0; j < neighbors.length; j++) {
+            const nb = getStarById(neighbors[j]);
+            if (!nb || (nb.isAnchor && !s.isAnchor)) continue;
+            ensurePhysicsFields(nb);
+            const nbNeighbors = getNeighborIds(nb.id);
+            const tugFactor = nbNeighbors.length > 1 ? 0.05 : 0.12;
+            nb.vx += s.vx * tugFactor;
+            nb.vy += s.vy * tugFactor;
+            nb.vz += s.vz * tugFactor;
+            nb.tension = Math.max(nb.tension, s.tension * 0.7);
+          }
+          anyMoving = true;
+        } else {
+          // Smooth inertia deceleration when released (dt-normalized to 60Hz baseline)
+          const mass = getStarMass(s);
+          const dampingBase = 0.80 + Math.min(0.11, mass * 0.022);
+          const damping = Math.pow(dampingBase, dtScale);
+          s.x += s.vx * dtScale;
+          s.y += s.vy * dtScale;
+          s.z += s.vz * dtScale;
+          s.vx *= damping;
+          s.vy *= damping;
+          s.vz *= damping;
+          if (Math.abs(s.vx) < 0.005) s.vx = 0;
+          if (Math.abs(s.vy) < 0.005) s.vy = 0;
+          if (Math.abs(s.vz) < 0.005) s.vz = 0;
+          if (s.vx !== 0 || s.vy !== 0 || s.vz !== 0) anyMoving = true;
+          s.tension *= Math.pow(0.88, dtScale);
+        }
+        if (s.tension > maxTension) maxTension = s.tension;
+      }
+
+      if (pendingPhysicsSave && !anyMoving && !(pointer.down && pointer.mode === 'drag-star')) {
+        pendingPhysicsSave = false;
+        StorageAdapter.save(state);
+      }
+      return maxTension;
+    }
+
+    let lastProjectedStars = [];
+
+    function hitTestStar(mx, my) {
+      // lastProjectedStars is sorted back-to-front (largest camZ first).
+      // Iterate front-to-back so closer stars win when overlapping along the line of sight.
+      let bestId = null;
+      let bestScore = Infinity;
+      for (let i = lastProjectedStars.length - 1; i >= 0; i--) {
+        const ps = lastProjectedStars[i];
+        const hitR = Math.max(16, ps.metrics.coreRadius * ps.p.scale * 2.4);
+        const d = Math.hypot(mx - ps.p.sx, my - ps.p.sy);
+        if (d <= hitR) {
+          // Strongly favor front-most star when cursor is directly over multiple cores, otherwise closest screen distance
+          const score = d + ps.p.camZ * 0.002;
+          if (score < bestScore) {
+            bestScore = score;
+            bestId = ps.star.id;
+          }
+        }
+      }
+      return bestId;
+    }
+
+    // =========================================================================
+    // 9. CAMERA PHYSICS & TIME-LAPSE ENGINE
+    // =========================================================================
+    function updateCameraPhysics(now, dtScale = 1) {
+      if (timelapse.active) {
+        updateTimelapse(now);
+        return;
+      }
+
+      const offsetEase = 1 - Math.pow(1 - 0.12, dtScale);
+      camera.screenOffsetX += (camera.targetScreenOffsetX - camera.screenOffsetX) * offsetEase;
+      if (Math.abs(camera.targetScreenOffsetX - camera.screenOffsetX) < 0.3) {
+        camera.screenOffsetX = camera.targetScreenOffsetX;
+      }
+
+      if (camera.gliding) {
+        const ease = 1 - Math.pow(1 - 0.085, dtScale);
+        camera.yaw += (camera.targetYaw - camera.yaw) * ease;
+        camera.pitch += (camera.targetPitch - camera.pitch) * ease;
+        camera.dist += (camera.targetDist - camera.dist) * ease;
+        camera.lookX += (camera.targetLookX - camera.lookX) * ease;
+        camera.lookY += (camera.targetLookY - camera.lookY) * ease;
+        camera.lookZ += (camera.targetLookZ - camera.lookZ) * ease;
+
+        const done =
+          Math.abs(camera.targetDist - camera.dist) < 0.8 &&
+          Math.abs(camera.targetLookX - camera.lookX) < 0.6 &&
+          Math.abs(camera.targetLookY - camera.lookY) < 0.6 &&
+          Math.abs(camera.targetLookZ - camera.lookZ) < 0.6 &&
+          Math.abs(camera.targetYaw - camera.yaw) < 0.003 &&
+          Math.abs(camera.targetPitch - camera.pitch) < 0.003;
+        if (done) camera.gliding = false;
+      } else {
+        camera.yaw += camera.velYaw * dtScale;
+        camera.pitch = Math.max(-1.25, Math.min(1.25, camera.pitch + camera.velPitch * dtScale));
+        camera.dist = Math.max(220, Math.min(1850, camera.dist + camera.velDist * dtScale));
+
+        const dampRP = Math.pow(0.90, dtScale);
+        const dampD = Math.pow(0.84, dtScale);
+        camera.velYaw *= dampRP;
+        camera.velPitch *= dampRP;
+        camera.velDist *= dampD;
+
+        // Gentle autonomous drift on Day 0 so the sky breathes
+        if (state.stars.length === 0 && !pointer.down) {
+          camera.yaw += 0.00028 * dtScale;
+        }
+      }
+
+      if (camera.shakeDecay > 0.05) {
+        camera.shakeX = (Math.random() - 0.5) * camera.shakeDecay;
+        camera.shakeY = (Math.random() - 0.5) * camera.shakeDecay;
+        camera.shakeDecay *= Math.pow(0.84, dtScale);
+      } else {
+        camera.shakeX = 0;
+        camera.shakeY = 0;
+        camera.shakeDecay = 0;
+      }
+    }
+
+    function startTimelapse() {
+      if (state.stars.length === 0) return;
+      isEditMode = false;
+      closeAllModals();
+
+      let minT = Infinity;
+      let maxT = -Infinity;
+      for (let i = 0; i < state.stars.length; i++) {
+        const s = state.stars[i];
+        if (s.createdAt < minT) minT = s.createdAt;
+        if (s.createdAt > maxT) maxT = s.createdAt;
+        for (const l of (s.logs || [])) {
+          if (l.timestamp < minT) minT = l.timestamp;
+          if (l.timestamp > maxT) maxT = l.timestamp;
+        }
+      }
+      if (maxT - minT < DAY_MS) minT = maxT - 7 * DAY_MS;
+
+      timelapse.active = true;
+      timelapse.paused = false;
+      timelapse.scrubbing = false;
+      timelapse.minT = minT - DAY_MS * 1.5;
+      timelapse.maxT = maxT + DAY_MS;
+      timelapse.currentT = timelapse.minT;
+      timelapse.lastT = timelapse.minT;
+      timelapse.progress = 0;
+      timelapse.lastFrameTime = performance.now();
+      timelapse.recPhase = 0;
+
+      // Start centered directly on the 1st hobby anchor; subsequent hobbies pull the center to their running midpoint
+      const sortedAnchors = state.stars
+        .filter(s => s.isAnchor)
+        .sort((a, b) => a.createdAt - b.createdAt);
+      const firstHobby = sortedAnchors[0] || state.stars[0];
+
+      camera.gliding = false;
+      camera.screenOffsetX = 0;
+      camera.targetScreenOffsetX = 0;
+      camera.velYaw = camera.velPitch = camera.velDist = 0;
+      camera.lookX = firstHobby.x;
+      camera.lookY = firstHobby.y;
+      camera.lookZ = firstHobby.z;
+      camera.dist = 680;
+      camera.pitch = DEFAULT_CAM.pitch;
+      camera.shakeX = 0;
+      camera.shakeY = 0;
+      camera.shakeDecay = 0;
+
+      setTimelapsePaused(false);
+      syncUiState();
+    }
+
+    function stopTimelapse() {
+      timelapse.active = false;
+      timelapse.paused = false;
+      timelapse.scrubbing = false;
+      camera.shakeX = 0;
+      camera.shakeY = 0;
+      syncUiState();
+    }
+
+    function setTimelapsePaused(isPaused) {
+      timelapse.paused = isPaused;
+      tlIconPause.classList.toggle('hidden', isPaused);
+      tlIconPlay.classList.toggle('hidden', !isPaused);
+      const isRecording = !isPaused && !timelapse.scrubbing;
+      tlRecDot.classList.toggle('animate-pulse', isRecording);
+      tlRecDot.classList.toggle('opacity-25', !isRecording);
+      tlModeLabel.textContent = timelapse.scrubbing
+        ? 'SCRUB //'
+        : (isPaused ? 'PAUSED //' : 'REC //');
+    }
+
+    function scrubTimelapseTo(progress) {
+      const clamped = Math.max(0, Math.min(1, progress));
+      const prevT = timelapse.currentT;
+      timelapse.progress = clamped;
+      timelapse.lastT = prevT;
+      timelapse.currentT = timelapse.minT + (timelapse.maxT - timelapse.minT) * clamped;
+
+      const startedAnchors = state.stars.filter(
+        s => s.isAnchor && s.createdAt <= timelapse.currentT
+      );
+      if (startedAnchors.length > 0) {
+        const c = getHobbyAnchorsCenter(startedAnchors);
+        camera.lookX = c.x;
+        camera.lookY = c.y;
+        camera.lookZ = c.z;
+        camera.dist = Math.max(660, Math.min(1140, c.boundingRadius * 2.15));
+      }
+    }
+
+    function setTimelapseSpeed(speedVal) {
+      timelapse.speed = speedVal;
+      tlSpeedBtns.forEach((btn) => {
+        const val = parseFloat(btn.getAttribute('data-tl-speed'));
+        btn.classList.toggle('active', val === speedVal);
+      });
+    }
+
+    function updateTimelapse(now) {
+      if (!timelapse.active) return;
+      const dt = Math.min(64, Math.max(0, now - (timelapse.lastFrameTime || now)));
+      timelapse.lastFrameTime = now;
+      const dtSec = dt * 0.001;
+
+      camera.shakeX = 0;
+      camera.shakeY = 0;
+
+      if (!timelapse.paused && !timelapse.scrubbing) {
+        const effDt = dt * timelapse.speed;
+        const effDtSec = dtSec * timelapse.speed;
+        timelapse.recPhase += effDtSec;
+
+        timelapse.progress = Math.min(1, timelapse.progress + effDt / timelapse.duration);
+        timelapse.lastT = timelapse.currentT;
+        timelapse.currentT = timelapse.minT + (timelapse.maxT - timelapse.minT) * timelapse.progress;
+
+        // Smooth continuous midpoint tracking: 1st hobby -> midpoint of 1st & 2nd -> 3-point centroid -> ...
+        const startedAnchors = state.stars.filter(
+          s => s.isAnchor && s.createdAt <= timelapse.currentT
+        );
+        if (startedAnchors.length > 0) {
+          const c = getHobbyAnchorsCenter(startedAnchors);
+          const targetDist = Math.max(660, Math.min(1140, c.boundingRadius * 2.15));
+          const posAlpha = 1 - Math.exp(-2.2 * dtSec);
+          const distAlpha = 1 - Math.exp(-1.6 * dtSec);
+          camera.lookX += (c.x - camera.lookX) * posAlpha;
+          camera.lookY += (c.y - camera.lookY) * posAlpha;
+          camera.lookZ += (c.z - camera.lookZ) * posAlpha;
+          camera.dist += (targetDist - camera.dist) * distAlpha;
+        }
+
+        camera.yaw += 0.068 * effDtSec;
+        const targetPitch = Math.max(-1.05, Math.min(1.05,
+          DEFAULT_CAM.pitch + Math.sin(timelapse.recPhase * 0.45) * 0.024
+        ));
+        camera.pitch += (targetPitch - camera.pitch) * (1 - Math.exp(-3.0 * dtSec));
+
+        for (let i = 0; i < state.stars.length; i++) {
+          const s = state.stars[i];
+          if (s.createdAt > timelapse.lastT && s.createdAt <= timelapse.currentT) {
+            triggerStarIgnition(s.id, false);
+          }
+        }
+
+        if (timelapse.progress >= 1) {
+          setTimelapsePaused(true);
+        }
+      }
+
+      const d = new Date(timelapse.currentT);
+      tlDate.textContent = d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).toUpperCase();
+      tlProgress.style.width = `${(timelapse.progress * 100).toFixed(2)}%`;
+    }
+
+    // =========================================================================
+    // 10. MAIN 60FPS RENDERING PIPELINE
+    // =========================================================================
+    function drawGalacticHaze(basis) {
+      const baseHaze = state.stars.length > 0 ? 0.24 : 0.06;
+      const densityFade = Math.min(1, baseHaze + currentDensity * 0.78);
+
+      for (let i = 0; i < galacticClouds.length; i++) {
+        const c = galacticClouds[i];
+        const p = projectSkyDirection(c.ux, c.uy, c.uz, basis);
+        if (!p) continue;
+        const r = Math.min(340, c.radius * p.scale);
+        if (r < 12) continue;
+        if (p.sx < -r * 1.4 || p.sx > viewW + r * 1.4 || p.sy < -r * 1.4 || p.sy > viewH + r * 1.4) continue;
+
+        const alpha = c.alpha * densityFade * p.edgeFade;
+        if (alpha < 0.008) continue;
+
+        ctx.save();
+        if (c.additive) ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(p.sx, p.sy);
+        ctx.rotate(c.tilt);
+        ctx.scale(1, c.squash);
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(c.sprite, -r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
+    }
+
+    function drawDistantArtifacts(basis) {
+      const visibility = 0.26 + Math.min(0.74, currentDensity * 0.85);
+      for (let i = 0; i < distantArtifacts.length; i++) {
+        const art = distantArtifacts[i];
+        const p = projectSkyDirection(art.ux, art.uy, art.uz, basis);
+        if (!p) continue;
+        const r = Math.min(320, art.radius * p.scale);
+        if (r < 6) continue;
+        if (p.sx < -r * 1.5 || p.sx > viewW + r * 1.5 || p.sy < -r * 1.5 || p.sy > viewH + r * 1.5) continue;
+
+        const alpha = art.alpha * visibility * p.edgeFade;
+        if (alpha < 0.008) continue;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(p.sx, p.sy);
+        ctx.rotate(art.tilt);
+        ctx.scale(1, art.squash);
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(art.sprite, -r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
+    }
+
+    function drawInterstitialField(now, basis) {
+      if (state.stars.length === 0 && !timelapse.active) return;
+      const densityVis = Math.min(1, 0.25 + currentDensity * 0.85);
+
+      for (let i = 0; i < interstitialHaze.length; i++) {
+        const h = interstitialHaze[i];
+        const p = project3D(h.x, h.y, h.z, basis);
+        if (!p || p.camZ < 140) continue;
+        const r = Math.min(260, h.radius * p.scale);
+        if (r < 12) continue;
+        if (p.sx < -r * 1.4 || p.sx > viewW + r * 1.4 || p.sy < -r * 1.4 || p.sy > viewH + r * 1.4) continue;
+
+        const nearFade = Math.min(1, (p.camZ - 140) / 240);
+        const alpha = h.alpha * densityVis * nearFade;
+        if (alpha < 0.005) continue;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(p.sx, p.sy);
+        ctx.rotate(h.tilt);
+        ctx.scale(1, h.squash);
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(h.sprite, -r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
+
+      for (let i = 0; i < midfieldStars.length; i++) {
+        const st = midfieldStars[i];
+        const p = project3D(st.x, st.y, st.z, basis);
+        if (!p || p.camZ < 85) continue;
+        if (p.sx < -12 || p.sx > viewW + 12 || p.sy < -12 || p.sy > viewH + 12) continue;
+
+        const nearFade = Math.min(1, (p.camZ - 85) / 180);
+        const farFade = Math.max(0.28, Math.min(1, 2100 / p.camZ));
+        let alpha = st.alpha * densityVis * nearFade * farFade;
+        if (st.twinkles) alpha *= 0.74 + 0.26 * Math.sin(now * st.speed + st.phase);
+        if (alpha < 0.016) continue;
+
+        const r = Math.max(0.4, Math.min(1.7, st.size * Math.min(1.35, p.scale * 1.15)));
+        const [sr, sg, sb] = st.rgb;
+
+        if (st.hasHalo && alpha > 0.14) {
+          const hr = r * 4.2;
+          ctx.globalAlpha = alpha * 0.34;
+          ctx.drawImage(getGlowSprite(sr, sg, sb), p.sx - hr, p.sy - hr, hr * 2, hr * 2);
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.fillStyle = `rgba(${sr},${sg},${sb},${alpha})`;
+        if (r <= 1.25) {
+          const d = r * 2;
+          ctx.fillRect(p.sx - r, p.sy - r, d, d);
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      for (let i = 0; i < interstitialStars.length; i++) {
+        const st = interstitialStars[i];
+        const p = project3D(st.x, st.y, st.z, basis);
+        if (!p || p.camZ < 65) continue;
+        if (p.sx < -10 || p.sx > viewW + 10 || p.sy < -10 || p.sy > viewH + 10) continue;
+
+        const nearFade = Math.min(1, (p.camZ - 65) / 140);
+        const farFade = Math.max(0.3, Math.min(1, 1300 / p.camZ));
+        let alpha = st.alpha * densityVis * nearFade * farFade;
+        if (st.twinkles) alpha *= 0.72 + 0.28 * Math.sin(now * st.speed + st.phase);
+        if (alpha < 0.016) continue;
+
+        const r = Math.max(0.42, Math.min(1.6, st.size * Math.min(1.35, p.scale)));
+        const [sr, sg, sb] = st.rgb;
+        ctx.fillStyle = `rgba(${sr},${sg},${sb},${alpha})`;
+        if (r <= 1.25) {
+          const d = r * 2;
+          ctx.fillRect(p.sx - r, p.sy - r, d, d);
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    function updateTelemetry(now, maxTension) {
+      if (state.stars.length === 0) return;
+      const vel = Math.hypot(camera.velYaw * 45, camera.velPitch * 45, camera.velDist * 0.06);
+      const isRestless = vel > 0.12 || maxTension > 0.05 || now < telemetryGlitchUntil;
+
+      telemetryTop.style.color = isRestless ? 'rgba(255,255,255,0.68)' : 'rgba(255,255,255,0.28)';
+      telemetryBottom.style.color = isRestless ? 'rgba(255,255,255,0.68)' : 'rgba(255,255,255,0.28)';
+
+      const jitter = now < telemetryGlitchUntil ? (Math.random() - 0.5) * 9.9 : 0;
+      const azDeg = (((camera.yaw * 180) / Math.PI) % 360 + 360) % 360;
+      const altDeg = (camera.pitch * 180) / Math.PI;
+
+      telAz.textContent = `AZ ${(azDeg + jitter).toFixed(1).padStart(5, '0')}°`;
+      telAlt.textContent = `ALT ${altDeg >= 0 ? '+' : ''}${(altDeg + jitter * 0.2).toFixed(1)}°`;
+      telVel.textContent = `VEL ${vel.toFixed(2)}`;
+      telDepth.textContent = `Z-DEPTH ${Math.round(camera.dist)}`;
+      telStars.textContent = `STARS ${String(state.stars.length).padStart(2, '0')}`;
+      telTension.textContent = `TENSION ${maxTension.toFixed(2)}`;
+    }
+
+    let lastRenderNow = 0;
+
+    function renderFrame(now) {
+      const rawDt = lastRenderNow ? (now - lastRenderNow) : 16.6667;
+      lastRenderNow = now;
+      const dtScale = Math.max(0.2, Math.min(2.5, rawDt / 16.6667));
+
+      updateCameraPhysics(now, dtScale);
+      const maxTension = stepStarPhysics(dtScale);
+      const snapshot = computeVisibleSnapshot();
+
+      const targetDensity = computeTargetDensity(snapshot.stars.length);
+      currentDensity += (targetDensity - currentDensity) * (1 - Math.pow(1 - 0.04, dtScale));
+
+      // 1. Clear deep obsidian-charcoal void
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#060709';
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      const basis = getCameraBasis();
+
+      // 2. Infinite Celestial Sphere: Milky Way haze & Deep-field galaxies/nebulae
+      drawGalacticHaze(basis);
+      drawDistantArtifacts(basis);
+
+      // 3. Infinite Celestial Sphere: Ambient HD Starfield
+      for (let i = 0; i < ambientStars.length; i++) {
+        const s = ambientStars[i];
+        const appear = Math.max(0, Math.min(1, (currentDensity - s.threshold) * 2.4));
+        if (appear <= 0.01) continue;
+
+        const p = projectSkyDirection(s.ux, s.uy, s.uz, basis);
+        if (!p) continue;
+        if (p.sx < -10 || p.sx > viewW + 10 || p.sy < -10 || p.sy > viewH + 10) continue;
+
+        let finalAlpha = s.alpha * appear * p.edgeFade;
+        if (s.twinkles) finalAlpha *= 0.72 + 0.28 * Math.sin(now * s.speed + s.phase);
+        if (finalAlpha < 0.015) continue;
+
+        const r = s.size;
+        const [sr, sg, sb] = s.rgb;
+
+        if (s.hasHalo && appear > 0.35) {
+          const hr = r * 4.4;
+          ctx.globalAlpha = finalAlpha * 0.36;
+          ctx.drawImage(getGlowSprite(sr, sg, sb), p.sx - hr, p.sy - hr, hr * 2, hr * 2);
+          ctx.globalAlpha = 1;
+        }
+        if (s.hasGlint && appear > 0.5) {
+          const gl = r * 5.2;
+          ctx.strokeStyle = `rgba(${sr},${sg},${sb},${finalAlpha * 0.35})`;
+          ctx.lineWidth = 0.65;
+          ctx.beginPath();
+          ctx.moveTo(p.sx - gl, p.sy); ctx.lineTo(p.sx + gl, p.sy);
+          ctx.moveTo(p.sx, p.sy - gl); ctx.lineTo(p.sx, p.sy + gl);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = `rgba(${sr},${sg},${sb},${finalAlpha})`;
+        if (r <= 1.25) {
+          const d = r * 2;
+          ctx.fillRect(p.sx - r, p.sy - r, d, d);
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 4. 3D Interstitial & Mid-Field Stars bridging hobbies into the skybox
+      drawInterstitialField(now, basis);
+
+      // Occasional fast cosmic-ray streaks
+      maybeSpawnCosmicRay(now);
+      for (let i = cosmicRays.length - 1; i >= 0; i--) {
+        const cr = cosmicRays[i];
+        cr.x += cr.vx * dtScale;
+        cr.y += cr.vy * dtScale;
+        cr.life += dtScale;
+        const a = Math.sin(Math.min(1, cr.life / cr.maxLife) * Math.PI) * 0.45;
+        ctx.strokeStyle = `rgba(220,235,255,${a})`;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(cr.x, cr.y);
+        ctx.lineTo(cr.x - cr.vx * 2.2, cr.y - cr.vy * 2.2);
+        ctx.stroke();
+        if (cr.life >= cr.maxLife) cosmicRays.splice(i, 1);
+      }
+
+      // 5. Project Interactive Hobby & Sub-Skill Stars
+      const focusSeedId = hoveredStarId || activeStarId;
+      const focusCluster = focusSeedId ? getConnectedClusterIds(focusSeedId, snapshot.edges) : null;
+      const projMap = new Map();
+      const projectedList = [];
+
+      for (let i = 0; i < snapshot.stars.length; i++) {
+        const star = snapshot.stars[i];
+        const p = project3D(star.x, star.y, star.z, basis);
+        if (!p) continue;
+        const metrics = getStarVisualMetrics(star, snapshot.refTime);
+        const isFocused = !focusCluster || focusCluster.has(star.id);
+        const item = { star, p, metrics, isFocused };
+        projMap.set(star.id, item);
+        projectedList.push(item);
+      }
+
+      // Depth-sort back to front
+      projectedList.sort((a, b) => b.p.camZ - a.p.camZ);
+      lastProjectedStars = projectedList;
+
+      // 6. Draw Constellation Threads (Clean hairlines, subtle tremor on hot/pulled threads, no moving balls)
+      for (let i = 0; i < snapshot.edges.length; i++) {
+        const e = snapshot.edges[i];
+        const a = projMap.get(e.from);
+        const b = projMap.get(e.to);
+        if (!a || !b) continue;
+
+        const bothFocused = a.isFocused && b.isFocused;
+        const pullBoost = Math.max(a.star.tension || 0, b.star.tension || 0);
+        const isHotEdge = a.metrics.spec.isHot && b.metrics.spec.isHot;
+        const alpha = (bothFocused ? (0.28 + pullBoost * 0.42) : 0.05);
+
+        ctx.strokeStyle = pullBoost > 0.1
+          ? `rgba(255,255,255,${Math.min(0.85, alpha)})`
+          : `rgba(218,228,242,${alpha})`;
+        ctx.lineWidth = bothFocused ? (0.9 + pullBoost * 0.8) : 0.6;
+        ctx.beginPath();
+        ctx.moveTo(a.p.sx, a.p.sy);
+        if (isHotEdge && bothFocused && pullBoost > 0.04) {
+          const midX = (a.p.sx + b.p.sx) * 0.5 + (Math.random() - 0.5) * 1.4;
+          const midY = (a.p.sy + b.p.sy) * 0.5 + (Math.random() - 0.5) * 1.4;
+          ctx.quadraticCurveTo(midX, midY, b.p.sx, b.p.sy);
+        } else {
+          ctx.lineTo(b.p.sx, b.p.sy);
+        }
+        ctx.stroke();
+      }
+
+      // Active Shift+Drag Linking Line in Unlocked Mode
+      if (pointer.down && pointer.mode === 'link-star' && pointer.starId) {
+        const src = projMap.get(pointer.starId);
+        if (src) {
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(src.p.sx, src.p.sy);
+          ctx.lineTo(pointer.x, pointer.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 7. Draw Interactive Stars & Labels
+      for (let i = 0; i < projectedList.length; i++) {
+        const item = projectedList[i];
+        const { star, p, metrics: m, isFocused } = item;
+        const sx = p.sx;
+        const sy = p.sy;
+        const scale = Math.max(0.45, Math.min(2.2, p.scale));
+        const isHovered = star.id === hoveredStarId;
+        const boost = isHovered ? 1.24 : 1.0;
+        const visMult = isFocused ? 1.0 : 0.16;
+        const [sr, sg, sb] = m.spec.rgb;
+
+        // Soft spectral halo using cached 64px glow sprite
+        const haloR = m.haloRadius * scale * boost;
+        ctx.globalAlpha = Math.min(0.78, m.haloAlpha * boost * visMult);
+        ctx.drawImage(getGlowSprite(sr, sg, sb), sx - haloR, sy - haloR, haloR * 2, haloR * 2);
+        ctx.globalAlpha = 1;
+
+        // 4-point diffraction spikes on hobby anchors & milestone stars
+        if (m.spikeLen > 0) {
+          const sp = m.spikeLen * scale * boost * (0.94 + 0.06 * Math.sin(now * 0.004 + star.x));
+          ctx.strokeStyle = `rgba(${sr},${sg},${sb},${0.54 * m.spec.brightness * visMult})`;
+          ctx.lineWidth = star.isAnchor ? 0.85 : 0.65;
+          ctx.beginPath();
+          ctx.moveTo(sx - sp, sy); ctx.lineTo(sx + sp, sy);
+          ctx.moveTo(sx, sy - sp); ctx.lineTo(sx, sy + sp);
+          ctx.stroke();
+        }
+
+        // Crisp star core
+        const coreR = Math.max(1.8, m.coreRadius * scale * boost);
+        ctx.fillStyle = `rgba(${Math.min(255, sr + 30)},${Math.min(255, sg + 30)},${Math.min(255, sb + 30)},${0.96 * visMult})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, coreR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Unlocked mode subtle drag ring cue
+        if (isEditMode && isFocused) {
+          ctx.strokeStyle = isHovered ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.18)';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.arc(sx, sy, coreR + 6, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Optical targeting caliper ring for the active inspected star
+        if (star.id === activeStarId && !timelapse.active) {
+          const retR = coreR + 11;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(now * 0.00045);
+          ctx.strokeStyle = `rgba(${sr},${sg},${sb},0.72)`;
+          ctx.lineWidth = 1.0;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(0, 0, retR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Star Title Label
+        if (star.isAnchor || isHovered || star.id === activeStarId || (focusCluster && isFocused)) {
+          const labelAlpha = (isHovered || star.id === activeStarId) ? 0.96 : (star.isAnchor ? 0.72 * visMult : 0.65 * visMult);
+          ctx.font = star.isAnchor ? '500 11px "Inter", sans-serif' : '400 10px "Inter", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = `rgba(241,245,249,${labelAlpha})`;
+          ctx.fillText(star.title, sx, sy + coreR + 15);
+        }
+      }
+
+      // 8. Draw Active Chaotic Star Birth Ignitions
+      for (let i = activeIgnitions.length - 1; i >= 0; i--) {
+        const ig = activeIgnitions[i];
+        const elapsed = now - ig.startTime;
+        const t = elapsed / ig.duration;
+        if (t >= 1) {
+          activeIgnitions.splice(i, 1);
+          continue;
+        }
+        const target = projMap.get(ig.starId);
+        if (!target) continue;
+        const { sx, sy } = target.p;
+
+        if (t < 0.28) {
+          // Stage 1: Inward spiral accretion
+          const k = t / 0.28;
+          ctx.strokeStyle = `rgba(255,255,255,${0.25 + k * 0.65})`;
+          ctx.lineWidth = 1.2;
+          for (const d of ig.dashes) {
+            const curR = d.r * (1 - k * 0.86);
+            const ang = d.ang + k * 4.2;
+            const x1 = sx + Math.cos(ang) * curR;
+            const y1 = sy + Math.sin(ang) * curR;
+            const x2 = sx + Math.cos(ang + 0.18) * curR;
+            const y2 = sy + Math.sin(ang + 0.18) * curR;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+          }
+        } else {
+          // Stage 2 & 3: Flash, shockwave rings (omitted during timelapse), and stretched spark scatter
+          if (!ig.flashed) {
+            ig.flashed = true;
+            if (ig.isMajor && !timelapse.active) camera.shakeDecay = 6.5;
+          }
+          const bt = (t - 0.28) / 0.72;
+          const flashAlpha = Math.max(0, 1 - bt * 2.8);
+          if (flashAlpha > 0.01) {
+            const fr = (ig.isMajor ? 95 : 44) * (0.4 + bt * 1.4);
+            ctx.globalAlpha = flashAlpha;
+            ctx.drawImage(getGlowSprite(255, 255, 255), sx - fr, sy - fr, fr * 2, fr * 2);
+            ctx.globalAlpha = 1;
+          }
+
+          if (!timelapse.active && ig.isMajor && bt < 0.55) {
+            const ringR = 14 + bt * 185;
+            ctx.strokeStyle = `rgba(255,255,255,${(1 - bt / 0.55) * 0.55})`;
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          const sparkAlpha = Math.max(0, 1 - bt * 1.15);
+          ctx.strokeStyle = `rgba(255,255,255,${sparkAlpha * 0.85})`;
+          ctx.lineWidth = 1.1;
+          for (const sp of ig.sparks) {
+            sp.x += sp.vx * dtScale;
+            sp.y += sp.vy * dtScale;
+            const drag = Math.pow(sp.drag, dtScale);
+            sp.vx *= drag;
+            sp.vy *= drag;
+            ctx.beginPath();
+            ctx.moveTo(sx + sp.x, sy + sp.y);
+            ctx.lineTo(sx + sp.x - sp.vx * 2.6, sy + sp.y - sp.vy * 2.6);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 9. Subtle Optical Edge Ticks (Dirty Observatory Chrome when stars exist)
+      if (state.stars.length > 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+        ctx.lineWidth = 1;
+        const yawShift = ((camera.yaw * 120) % 24 + 24) % 24;
+        for (let x = viewW * 0.22 + yawShift; x < viewW * 0.78; x += 24) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0); ctx.lineTo(x, 4);
+          ctx.moveTo(x, viewH); ctx.lineTo(x, viewH - 4);
+          ctx.stroke();
+        }
+      }
+
+      // 10. Subtle Film Grain & Cached Vignette
+      if (grainPattern && currentDensity > 0.25) {
+        ctx.globalAlpha = Math.min(0.20, (currentDensity - 0.25) * 0.24);
+        ctx.fillStyle = grainPattern;
+        ctx.fillRect(0, 0, viewW, viewH);
+        ctx.globalAlpha = 1;
+      }
+
+      if (cachedVignetteGrad && currentDensity > 0.15) {
+        ctx.globalAlpha = Math.min(0.66, currentDensity * 0.60);
+        ctx.fillStyle = cachedVignetteGrad;
+        ctx.fillRect(0, 0, viewW, viewH);
+        ctx.globalAlpha = 1;
+      }
+
+      updateTelemetry(now, maxTension);
+      requestAnimationFrame(renderFrame);
+    }
+
+    // =========================================================================
+    // 11. UI SYNCHRONIZATION, MODALS & INTERACTIONS
+    // =========================================================================
+    function showToast(msg) {
+      toastBox.textContent = msg;
+      toastBox.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastBox.classList.add('opacity-0'), 2200);
+    }
+
+    function syncUiState() {
+      const hasStars = state.stars.length > 0;
+      day0Overlay.classList.toggle('hidden', hasStars);
+      day0Overlay.classList.toggle('flex', !hasStars);
+
+      topRightSearch.classList.toggle('hidden', !hasStars || timelapse.active);
+      bottomLeftHud.classList.toggle('hidden', !hasStars);
+      bottomLeftHud.classList.toggle('flex', hasStars);
+      bottomRightHud.classList.toggle('hidden', !hasStars || timelapse.active);
+      bottomRightHud.classList.toggle('flex', hasStars && !timelapse.active);
+
+      telemetryTop.classList.toggle('hidden', !hasStars);
+      telemetryTop.classList.toggle('sm:flex', hasStars);
+      telemetryBottom.classList.toggle('hidden', !hasStars);
+      telemetryBottom.classList.toggle('sm:flex', hasStars);
+
+      timelapseHud.classList.toggle('hidden', !timelapse.active);
+
+      btnEditLayout.classList.toggle('active', isEditMode);
+      iconLocked.classList.toggle('hidden', isEditMode);
+      iconUnlocked.classList.toggle('hidden', !isEditMode);
+      unlockBrackets.classList.toggle('opacity-0', !isEditMode);
+      unlockBrackets.classList.toggle('opacity-100', isEditMode);
+    }
+
+    function setSkyTetherMode(enabled) {
+      isSkyTetherMode = !!enabled;
+      canvas.classList.toggle('tether-mode', isSkyTetherMode);
+      if (btnSkyTether) btnSkyTether.classList.toggle('text-white', isSkyTetherMode);
+      if (isSkyTetherMode) {
+        showToast('Click any star in the sky to tether (Esc to cancel)');
+      }
+    }
+
+    function closeStarDrawer() {
+      starDrawer.classList.add('translate-x-full');
+      activeStarId = null;
+      editingLogId = null;
+      setSkyTetherMode(false);
+      camera.targetScreenOffsetX = 0;
+    }
+
+    function closeAllModals(keepDrawer = false) {
+      helpModal.classList.add('hidden');
+      helpModal.classList.remove('flex');
+      newHobbyModal.classList.add('hidden');
+      newHobbyModal.classList.remove('flex');
+      paletteModal.classList.add('hidden');
+      paletteModal.classList.remove('flex');
+      moreMenuDropdown.classList.add('hidden');
+      if (!keepDrawer) closeStarDrawer();
+    }
+
+    function showTooltip(starId, mx, my) {
+      const star = getStarById(starId);
+      if (!star) {
+        hoverTooltip.classList.add('hidden');
+        return;
+      }
+      const spec = getSpectralProfile(star, timelapse.active ? timelapse.currentT : Date.now());
+      const links = getNeighborIds(star.id).length;
+      ttDot.style.backgroundColor = spec.hex;
+      ttDot.style.boxShadow = `0 0 8px ${spec.hex}`;
+      ttTitle.textContent = star.title;
+      ttMeta.textContent = `${star.isAnchor ? 'HOBBY ANCHOR' : 'SUB-SKILL'} · ${(star.logs || []).length} LOGS · ${links} LINKS`;
+
+      const pad = 16;
+      const left = Math.min(viewW - 220, mx + pad);
+      const top = Math.min(viewH - 72, my + pad);
+      hoverTooltip.style.left = `${Math.max(12, left)}px`;
+      hoverTooltip.style.top = `${Math.max(12, top)}px`;
+      hoverTooltip.classList.remove('hidden');
+    }
+
+    function igniteNewHobbyStar(title) {
+      const clean = title.trim();
+      if (!clean) return;
+      const newId = `star_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+
+      let x = 0, y = 0, z = 0;
+      const anchorCount = state.stars.filter(s => s.isAnchor).length;
+      if (anchorCount > 0) {
+        const ang = anchorCount * 2.39996;
+        const rad = 210 + (anchorCount % 3) * 70;
+        x = Math.cos(ang) * rad;
+        y = (Math.random() - 0.5) * 190;
+        z = Math.sin(ang) * rad * 0.75;
+      }
+
+      const wasEmpty = state.stars.length === 0;
+      state.stars.push({
+        id: newId,
+        title: clean,
+        isAnchor: true,
+        x, y, z,
+        createdAt: Date.now(),
+        logs: []
+      });
+      StorageAdapter.save(state);
+      syncUiState();
+
+      // Progressive midpoint centering: 1st hobby -> midpoint of 1st & 2nd -> ...
+      const c = getHobbyAnchorsCenter(state.stars);
+      camera.velYaw = camera.velPitch = camera.velDist = 0;
+      camera.targetLookX = c.x;
+      camera.targetLookY = c.y;
+      camera.targetLookZ = c.z;
+      camera.targetDist = Math.max(660, Math.min(1140, c.boundingRadius * 2.15));
+      camera.gliding = true;
+
+      triggerStarIgnition(newId, true);
+      showToast(wasEmpty
+        ? `Ignited "${clean}" — click your star to log or branch sub-skills`
+        : `Ignited "${clean}"`);
+    }
+
+    function loadPopulatedPreview() {
+      state = getPopulatedDemoState();
+      StorageAdapter.save(state);
+      isEditMode = false;
+      closeStarDrawer();
+      syncUiState();
+      centerOnAllHobbies();
+      showToast('Populated sky loaded');
+    }
+
+    // Offset Optical Dossier (Side-Drawer Inspector)
+    function openStarDrawer(starId) {
+      const star = getStarById(starId);
+      if (!star) return;
+      closeAllModals(true);
+      activeStarId = starId;
+      editingLogId = null;
+      setSkyTetherMode(false);
+
+      drawerFooterNormal.classList.remove('hidden');
+      drawerFooterDelete.classList.add('hidden');
+      drawerFooterDelete.classList.remove('flex');
+      linkPickerWrap.classList.add('hidden');
+
+      // Frame the star cleanly in the unobstructed left viewport beside the drawer
+      camera.velYaw = camera.velPitch = camera.velDist = 0;
+      camera.targetLookX = star.x;
+      camera.targetLookY = star.y;
+      camera.targetLookZ = star.z;
+      camera.targetDist = Math.min(camera.dist, 560);
+      camera.targetScreenOffsetX = viewW >= 640 ? -Math.min(195, viewW * 0.18) : 0;
+      camera.gliding = true;
+
+      renderStarDrawerContents();
+      starDrawer.classList.remove('translate-x-full');
+    }
+
+    function formatRelativeDays(daysAgo) {
+      if (daysAgo === null || daysAgo === undefined) return '0 LOGS';
+      if (daysAgo < 1) return 'TODAY';
+      const rounded = Math.round(daysAgo);
+      return rounded === 1 ? '1D AGO' : `${rounded}D AGO`;
+    }
+
+    function updateDrawerSpectralHeader(star) {
+      const spec = getSpectralProfile(star);
+      const logs = star.logs || [];
+      const milestones = logs.filter(l => l.milestone).length;
+
+      drawerSpectralDot.style.backgroundColor = spec.hex;
+      drawerSpectralDot.style.boxShadow = `0 0 10px ${spec.hex}`;
+      drawerSpectralLabel.textContent = spec.label;
+      drawerStats.textContent = `${logs.length} ${logs.length === 1 ? 'LOG' : 'LOGS'}${milestones > 0 ? ` · ${milestones}◈` : ''}`;
+
+      drawerSpectralBar.style.width = `${Math.round(spec.heat * 100)}%`;
+      drawerSpectralBar.style.backgroundColor = spec.hex;
+
+      if (spec.daysAgo === null) {
+        drawerCoolingMeta.textContent = 'NEWBORN';
+      } else if (spec.nextCoolingDays !== null) {
+        drawerCoolingMeta.textContent = `${formatRelativeDays(spec.daysAgo)} · SHIFTS IN ${spec.nextCoolingDays}D`;
+      } else {
+        drawerCoolingMeta.textContent = `${formatRelativeDays(spec.daysAgo)} · DORMANT`;
+      }
+    }
+
+    function createLinkChip(nb) {
+      const nbSpec = getSpectralProfile(nb);
+      const chip = document.createElement('div');
+      chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 bg-white/[0.05] border border-white/15 font-mono-tech text-[10px] text-white/85';
+
+      const dot = document.createElement('span');
+      dot.className = 'w-1.5 h-1.5 rounded-full shrink-0';
+      dot.style.backgroundColor = nbSpec.hex;
+      dot.style.boxShadow = `0 0 6px ${nbSpec.hex}`;
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'hover:text-white cursor-pointer';
+      jumpBtn.setAttribute('data-jump', nb.id);
+      jumpBtn.textContent = nb.title;
+
+      const unlinkBtn = document.createElement('button');
+      unlinkBtn.type = 'button';
+      unlinkBtn.className = 'text-white/35 hover:text-red-300 ml-1 cursor-pointer';
+      unlinkBtn.setAttribute('data-unlink', nb.id);
+      unlinkBtn.title = 'Unlink';
+      unlinkBtn.textContent = '×';
+
+      chip.appendChild(dot);
+      chip.appendChild(jumpBtn);
+      chip.appendChild(unlinkBtn);
+      return chip;
+    }
+
+    function renderStarDrawerContents() {
+      const star = getStarById(activeStarId);
+      if (!star) return;
+
+      const neighbors = getNeighborIds(star.id);
+      const neighborStars = neighbors.map(getStarById).filter(Boolean);
+      const parentAnchors = neighborStars.filter(n => n.isAnchor);
+      const otherLinks = neighborStars.filter(n => !n.isAnchor);
+
+      if (star.isAnchor) {
+        drawerRoleBadge.textContent = 'ANCHOR // PRIMARY STAR';
+      } else if (parentAnchors.length >= 2) {
+        drawerRoleBadge.textContent = `SUB-SKILL // SHARED (${parentAnchors.length} HOBBIES)`;
+      } else {
+        drawerRoleBadge.textContent = 'SUB-SKILL // BRANCHED NODE';
+      }
+
+      drawerTitleInput.value = star.title;
+      updateDrawerSpectralHeader(star);
+
+      btnToggleCal.classList.toggle('active', isCalibrationMode);
+      drawerCalHint.textContent = isCalibrationMode
+        ? 'CAL // Tweak "d" on logs to preview cooling'
+        : 'Click sky stars to inspect';
+
+      // Render grouped Constellation Links safely via DOM nodes
+      drawerLinksList.innerHTML = '';
+      if (neighborStars.length === 0) {
+        const empty = document.createElement('span');
+        empty.className = 'font-mono-tech text-[10px] text-white/30';
+        empty.textContent = 'Isolated star — branch a sub-skill or tether a link';
+        drawerLinksList.appendChild(empty);
+      } else {
+        if (!star.isAnchor && parentAnchors.length > 0) {
+          const pGroup = document.createElement('div');
+          const pLabel = document.createElement('div');
+          pLabel.className = 'font-mono-tech text-[9px] tracking-[0.16em] uppercase text-white/35 mb-1';
+          pLabel.textContent = parentAnchors.length > 1 ? 'PARENT HOBBIES' : 'PARENT HOBBY';
+          const pWrap = document.createElement('div');
+          pWrap.className = 'flex flex-wrap gap-1.5';
+          for (const pa of parentAnchors) pWrap.appendChild(createLinkChip(pa));
+          pGroup.appendChild(pLabel);
+          pGroup.appendChild(pWrap);
+          drawerLinksList.appendChild(pGroup);
+        }
+
+        const secondary = star.isAnchor ? neighborStars : otherLinks;
+        if (secondary.length > 0) {
+          const sGroup = document.createElement('div');
+          if (!star.isAnchor && parentAnchors.length > 0) {
+            const sLabel = document.createElement('div');
+            sLabel.className = 'font-mono-tech text-[9px] tracking-[0.16em] uppercase text-white/35 mb-1';
+            sLabel.textContent = 'SYNERGY LINKS';
+            sGroup.appendChild(sLabel);
+          }
+          const sWrap = document.createElement('div');
+          sWrap.className = 'flex flex-wrap gap-1.5';
+          for (const nb of secondary) sWrap.appendChild(createLinkChip(nb));
+          sGroup.appendChild(sWrap);
+          drawerLinksList.appendChild(sGroup);
+        }
+
+        // Sympathetic cluster warmth hint for hobby anchors
+        if (star.isAnchor) {
+          const ownSpec = getSpectralProfile(star);
+          const hotChildren = neighborStars.filter(n => getSpectralProfile(n).heat > ownSpec.heat + 0.15);
+          if (hotChildren.length > 0) {
+            const warmth = document.createElement('div');
+            warmth.className = 'font-mono-tech text-[9px] tracking-[0.12em] text-[#c2e0ff]/75 pt-1';
+            warmth.textContent = `CLUSTER WARMTH // ${hotChildren.length} ACTIVE CONNECTED ${hotChildren.length === 1 ? 'SKILL' : 'SKILLS'}`;
+            drawerLinksList.appendChild(warmth);
+          }
+        }
+      }
+
+      // Populate link picker dropdown safely
+      const candidates = state.stars.filter(s => s.id !== star.id && !neighbors.includes(s.id));
+      linkPickerSelect.innerHTML = '';
+      if (candidates.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'No unlinked stars available';
+        linkPickerSelect.appendChild(opt);
+      } else {
+        for (const c of candidates) {
+          const opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = `${c.title}${c.isAnchor ? ' ★' : ''}`;
+          linkPickerSelect.appendChild(opt);
+        }
+      }
+
+      // Render session timeline safely
+      drawerLogsList.innerHTML = '';
+      const sortedLogs = [...(star.logs || [])].sort((a, b) => b.timestamp - a.timestamp);
+      if (sortedLogs.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'font-mono-tech text-[11px] text-white/30 py-2';
+        empty.textContent = 'No logs yet — star remains pure newborn white.';
+        drawerLogsList.appendChild(empty);
+      } else {
+        for (const log of sortedLogs) {
+          const daysAgo = Math.max(0, Math.round((Date.now() - log.timestamp) / DAY_MS));
+          const row = document.createElement('div');
+          row.className = 'group px-3 py-2 bg-white/[0.03] border border-white/10 text-xs space-y-1.5';
+
+          if (editingLogId === log.id) {
+            const editForm = document.createElement('div');
+            editForm.className = 'flex items-center gap-1.5';
+            const editInput = document.createElement('input');
+            editInput.type = 'text';
+            editInput.maxLength = 140;
+            editInput.value = log.note || '';
+            editInput.placeholder = 'Optional session note...';
+            editInput.setAttribute('data-edit-input', log.id);
+            editInput.className = 'flex-1 px-2 py-1 bg-black/60 border border-white/30 text-xs text-white focus:outline-none';
+
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.setAttribute('data-save-log', log.id);
+            saveBtn.className = 'obs-btn px-2 py-1 font-mono-tech text-[9px] uppercase text-white';
+            saveBtn.textContent = 'Save';
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.setAttribute('data-cancel-edit', log.id);
+            cancelBtn.className = 'px-1.5 py-1 font-mono-tech text-[9px] uppercase text-white/45 hover:text-white';
+            cancelBtn.textContent = 'Esc';
+
+            editForm.appendChild(editInput);
+            editForm.appendChild(saveBtn);
+            editForm.appendChild(cancelBtn);
+            row.appendChild(editForm);
+          } else {
+            const top = document.createElement('div');
+            top.className = 'flex items-start justify-between gap-2';
+
+            const contentWrap = document.createElement('div');
+            contentWrap.className = 'min-w-0 flex-1';
+            if (log.milestone) {
+              const badge = document.createElement('span');
+              badge.className = 'font-mono-tech text-[9px] px-1.5 py-0.5 mr-1.5 bg-white/15 text-white uppercase';
+              badge.textContent = '◈ Milestone';
+              contentWrap.appendChild(badge);
+            }
+            const noteSpan = document.createElement('span');
+            if (log.note) {
+              noteSpan.className = 'text-white/85 break-words';
+              noteSpan.textContent = log.note;
+            } else {
+              noteSpan.className = 'text-white/40 italic';
+              noteSpan.textContent = 'Session logged';
+            }
+            contentWrap.appendChild(noteSpan);
+
+            const actions = document.createElement('div');
+            actions.className = 'flex items-center gap-1.5 shrink-0';
+
+            const dateSpan = document.createElement('span');
+            dateSpan.className = 'font-mono-tech text-[9px] text-white/35';
+            dateSpan.textContent = formatRelativeDays(daysAgo);
+            actions.appendChild(dateSpan);
+
+            if (isCalibrationMode) {
+              const ageWrap = document.createElement('div');
+              ageWrap.className = 'flex items-center gap-1 font-mono-tech text-[10px] text-white/45';
+              const ageInput = document.createElement('input');
+              ageInput.type = 'number';
+              ageInput.min = '0';
+              ageInput.max = '365';
+              ageInput.value = String(daysAgo);
+              ageInput.setAttribute('data-log-age', log.id);
+              ageInput.className = 'w-11 px-1 py-0.5 bg-black/60 border border-white/20 text-right text-white/85 focus:outline-none focus:border-white/50';
+              const dLabel = document.createElement('span');
+              dLabel.textContent = 'd';
+              ageWrap.appendChild(ageInput);
+              ageWrap.appendChild(dLabel);
+              actions.appendChild(ageWrap);
+            }
+
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.setAttribute('data-edit-log', log.id);
+            editBtn.title = 'Edit log';
+            editBtn.className = 'opacity-40 group-hover:opacity-100 font-mono-tech text-[9px] text-white/60 hover:text-white cursor-pointer';
+            editBtn.textContent = 'EDIT';
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.setAttribute('data-delete-log', log.id);
+            delBtn.title = 'Delete log';
+            delBtn.className = 'opacity-40 group-hover:opacity-100 font-mono-tech text-xs text-white/45 hover:text-red-300 cursor-pointer leading-none';
+            delBtn.textContent = '×';
+
+            actions.appendChild(editBtn);
+            actions.appendChild(delBtn);
+            top.appendChild(contentWrap);
+            top.appendChild(actions);
+            row.appendChild(top);
+          }
+
+          drawerLogsList.appendChild(row);
+        }
+      }
+    }
+
+    function openPalette() {
+      closeAllModals();
+      paletteInput.value = '';
+      renderPaletteResults('');
+      paletteModal.classList.remove('hidden');
+      paletteModal.classList.add('flex');
+      setTimeout(() => paletteInput.focus(), 20);
+    }
+
+    function renderPaletteResults(query) {
+      const q = query.trim().toLowerCase();
+      const matches = state.stars.filter(s => !q || s.title.toLowerCase().includes(q));
+      paletteResults.innerHTML = '';
+      if (matches.length === 0) {
+        paletteResults.innerHTML = '<div class="px-4 py-4 font-mono-tech text-xs text-white/35">No matching stars found.</div>';
+        return;
+      }
+      for (const s of matches) {
+        const spec = getSpectralProfile(s);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'w-full px-4 py-2.5 flex items-center justify-between text-left hover:bg-white/10 transition-colors cursor-pointer';
+
+        const left = document.createElement('div');
+        left.className = 'flex items-center gap-2.5';
+        const dot = document.createElement('span');
+        dot.className = 'w-2 h-2 rounded-full';
+        dot.style.background = spec.hex;
+        dot.style.boxShadow = `0 0 6px ${spec.hex}`;
+        const title = document.createElement('span');
+        title.className = 'text-xs text-white/90';
+        title.textContent = s.title;
+        left.appendChild(dot);
+        left.appendChild(title);
+
+        const badge = document.createElement('span');
+        badge.className = 'font-mono-tech text-[10px] text-white/40';
+        badge.textContent = s.isAnchor ? 'ANCHOR' : 'SUB-SKILL';
+
+        btn.appendChild(left);
+        btn.appendChild(badge);
+        btn.addEventListener('click', () => {
+          openStarDrawer(s.id);
+        });
+        paletteResults.appendChild(btn);
+      }
+    }
+
+    // =========================================================================
+    // 12. EVENT LISTENERS (POINTER, TOUCH, KEYBOARD, HUD, MODALS)
+    // =========================================================================
+    // Day 0 magnetic reticle hover & ignition form
+    day0ReticleWrap.addEventListener('mousemove', (e) => {
+      const rect = day0ReticleWrap.getBoundingClientRect();
+      const dx = (e.clientX - (rect.left + rect.width / 2)) * 0.14;
+      const dy = (e.clientY - (rect.top + rect.height / 2)) * 0.14;
+      day0ReticleWrap.style.transform = `translate(${dx}px, ${dy}px)`;
+    });
+    day0ReticleWrap.addEventListener('mouseleave', () => {
+      day0ReticleWrap.style.transform = 'translate(0px, 0px)';
+    });
+
+    btnDay0Ignite.addEventListener('click', () => {
+      day0ReticleWrap.classList.add('reticle-primed');
+      day0Prompt.classList.add('hidden');
+      day0Form.classList.remove('hidden');
+      day0Form.classList.add('flex');
+      day0Input.value = '';
+      setTimeout(() => day0Input.focus(), 20);
+    });
+
+    btnDay0Cancel.addEventListener('click', () => {
+      day0ReticleWrap.classList.remove('reticle-primed');
+      day0Form.classList.add('hidden');
+      day0Form.classList.remove('flex');
+      day0Prompt.classList.remove('hidden');
+    });
+
+    day0Form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!day0Input.value.trim()) return;
+      day0ReticleWrap.classList.remove('reticle-primed');
+      day0Form.classList.add('hidden');
+      day0Form.classList.remove('flex');
+      day0Prompt.classList.remove('hidden');
+      igniteNewHobbyStar(day0Input.value);
+    });
+
+    btnPreviewSky.addEventListener('click', loadPopulatedPreview);
+
+    // Top-left menu & Help
+    btnHelpLegend.addEventListener('click', () => {
+      closeAllModals();
+      helpModal.classList.remove('hidden');
+      helpModal.classList.add('flex');
+    });
+    btnCloseHelp.addEventListener('click', closeAllModals);
+
+    btnMoreMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      moreMenuDropdown.classList.toggle('hidden');
+    });
+
+    menuExport.addEventListener('click', () => {
+      moreMenuDropdown.classList.add('hidden');
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'astra-sky.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Exported astra-sky.json');
+    });
+
+    menuImport.addEventListener('click', () => {
+      moreMenuDropdown.classList.add('hidden');
+      importFileInput.click();
+    });
+
+    importFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!parsed || !Array.isArray(parsed.stars) || !Array.isArray(parsed.edges)) {
+            showToast('Invalid sky JSON format');
+            return;
+          }
+          state = parsed;
+          StorageAdapter.save(state);
+          syncUiState();
+          centerOnAllHobbies();
+          showToast('Sky imported');
+        } catch {
+          showToast('Failed to parse JSON');
+        }
+      };
+      reader.readAsText(file);
+      importFileInput.value = '';
+    });
+
+    menuLoadDemo.addEventListener('click', () => {
+      moreMenuDropdown.classList.add('hidden');
+      loadPopulatedPreview();
+    });
+
+    menuResetEmpty.addEventListener('click', () => {
+      moreMenuDropdown.classList.add('hidden');
+      stopTimelapse();
+      isEditMode = false;
+      state = { stars: [], edges: [] };
+      StorageAdapter.save(state);
+      syncUiState();
+      showToast('Sky reset to Day 0');
+    });
+
+    // HUD buttons
+    btnOpenPalette.addEventListener('click', openPalette);
+    btnZoomIn.addEventListener('click', () => { camera.gliding = false; camera.velDist -= 22; });
+    btnZoomOut.addEventListener('click', () => { camera.gliding = false; camera.velDist += 22; });
+    btnCenterAll.addEventListener('click', centerOnAllHobbies);
+    btnTimelapse.addEventListener('click', startTimelapse);
+
+    btnEditLayout.addEventListener('click', () => {
+      isEditMode = !isEditMode;
+      telemetryGlitchUntil = performance.now() + 220;
+      syncUiState();
+      showToast(isEditMode ? 'Layout unlocked — drag stars with mass' : 'Layout locked');
+    });
+
+    btnAddHobby.addEventListener('click', () => {
+      closeAllModals();
+      newHobbyInput.value = '';
+      newHobbyModal.classList.remove('hidden');
+      newHobbyModal.classList.add('flex');
+      setTimeout(() => newHobbyInput.focus(), 20);
+    });
+    btnCancelNewHobby.addEventListener('click', closeAllModals);
+    newHobbyForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!newHobbyInput.value.trim()) return;
+      const val = newHobbyInput.value;
+      closeAllModals();
+      igniteNewHobbyStar(val);
+    });
+
+    // Time-Lapse controls & draggable scrubber
+    btnTlToggle.addEventListener('click', () => setTimelapsePaused(!timelapse.paused));
+    btnTlExit.addEventListener('click', stopTimelapse);
+    tlSpeedBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = parseFloat(btn.getAttribute('data-tl-speed'));
+        if (!Number.isNaN(val)) setTimelapseSpeed(val);
+      });
+    });
+
+    function handleScrubPointer(clientX) {
+      const rect = tlScrubber.getBoundingClientRect();
+      const p = (clientX - rect.left) / rect.width;
+      scrubTimelapseTo(p);
+    }
+
+    tlScrubber.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      timelapse.scrubbing = true;
+      setTimelapsePaused(true);
+      handleScrubPointer(e.clientX);
+      tlScrubber.setPointerCapture(e.pointerId);
+    });
+    tlScrubber.addEventListener('pointermove', (e) => {
+      if (!timelapse.scrubbing) return;
+      handleScrubPointer(e.clientX);
+    });
+    tlScrubber.addEventListener('pointerup', () => {
+      timelapse.scrubbing = false;
+      setTimelapsePaused(timelapse.paused);
+    });
+
+    // Offset Optical Dossier (Star Drawer) handlers
+    btnCloseDrawer.addEventListener('click', closeStarDrawer);
+
+    btnToggleCal.addEventListener('click', () => {
+      isCalibrationMode = !isCalibrationMode;
+      renderStarDrawerContents();
+      showToast(isCalibrationMode ? 'Calibration mode active' : 'Calibration mode hidden');
+    });
+
+    drawerTitleInput.addEventListener('change', () => {
+      const star = getStarById(activeStarId);
+      if (!star) return;
+      const val = drawerTitleInput.value.trim();
+      if (val) {
+        star.title = val;
+        StorageAdapter.save(state);
+      } else {
+        drawerTitleInput.value = star.title;
+      }
+    });
+
+    btnLogMilestone.addEventListener('click', () => {
+      isLogMilestone = !isLogMilestone;
+      btnLogMilestone.classList.toggle('active', isLogMilestone);
+      btnLogMilestone.setAttribute('aria-pressed', String(isLogMilestone));
+    });
+
+    btnSkyTether.addEventListener('click', () => {
+      if (!activeStarId) return;
+      setSkyTetherMode(!isSkyTetherMode);
+    });
+
+    btnToggleLinkPicker.addEventListener('click', () => {
+      linkPickerWrap.classList.toggle('hidden');
+    });
+
+    btnConfirmLink.addEventListener('click', () => {
+      const targetId = linkPickerSelect.value;
+      if (!activeStarId || !targetId) return;
+      const exists = state.edges.some(
+        e => (e.from === activeStarId && e.to === targetId) || (e.from === targetId && e.to === activeStarId)
+      );
+      if (!exists) {
+        state.edges.push({ from: activeStarId, to: targetId });
+        StorageAdapter.save(state);
+        renderStarDrawerContents();
+        showToast('Constellation link tethered');
+      }
+      linkPickerWrap.classList.add('hidden');
+    });
+
+    drawerLinksList.addEventListener('click', (e) => {
+      const jumpBtn = e.target.closest('[data-jump]');
+      const unlinkBtn = e.target.closest('[data-unlink]');
+      if (jumpBtn) {
+        openStarDrawer(jumpBtn.getAttribute('data-jump'));
+      } else if (unlinkBtn && activeStarId) {
+        const unlinkId = unlinkBtn.getAttribute('data-unlink');
+        state.edges = state.edges.filter(
+          ed => !((ed.from === activeStarId && ed.to === unlinkId) || (ed.from === unlinkId && ed.to === activeStarId))
+        );
+        StorageAdapter.save(state);
+        renderStarDrawerContents();
+        showToast('Link removed');
+      }
+    });
+
+    branchSubskillForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const parent = getStarById(activeStarId);
+      const title = branchSubskillInput.value.trim();
+      if (!parent || !title) return;
+
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 95 + Math.random() * 55;
+      const newId = `sub_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+      state.stars.push({
+        id: newId,
+        title,
+        isAnchor: false,
+        x: parent.x + Math.cos(ang) * dist,
+        y: parent.y + Math.sin(ang) * dist * 0.8,
+        z: parent.z + (Math.random() - 0.5) * 90,
+        createdAt: Date.now(),
+        logs: []
+      });
+      state.edges.push({ from: parent.id, to: newId });
+      StorageAdapter.save(state);
+      branchSubskillInput.value = '';
+      renderStarDrawerContents();
+      triggerStarIgnition(newId, false);
+      showToast(`Branched "${title}"`);
+    });
+
+    addLogForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const star = getStarById(activeStarId);
+      if (!star) return;
+      const note = logNoteInput.value.trim();
+      const milestone = isLogMilestone;
+      star.logs = star.logs || [];
+      star.logs.push({
+        id: `log_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+        note,
+        timestamp: Date.now(),
+        milestone
+      });
+      StorageAdapter.save(state);
+      logNoteInput.value = '';
+      isLogMilestone = false;
+      btnLogMilestone.classList.remove('active');
+      btnLogMilestone.setAttribute('aria-pressed', 'false');
+      renderStarDrawerContents();
+      triggerStarIgnition(star.id, milestone);
+      showToast(milestone ? 'Milestone logged' : 'Session logged');
+    });
+
+    drawerLogsList.addEventListener('click', (e) => {
+      const star = getStarById(activeStarId);
+      if (!star) return;
+
+      const editBtn = e.target.closest('[data-edit-log]');
+      const delBtn = e.target.closest('[data-delete-log]');
+      const saveBtn = e.target.closest('[data-save-log]');
+      const cancelBtn = e.target.closest('[data-cancel-edit]');
+
+      if (editBtn) {
+        editingLogId = editBtn.getAttribute('data-edit-log');
+        renderStarDrawerContents();
+        const inp = drawerLogsList.querySelector(`[data-edit-input="${editingLogId}"]`);
+        if (inp) inp.focus();
+      } else if (cancelBtn) {
+        editingLogId = null;
+        renderStarDrawerContents();
+      } else if (saveBtn) {
+        const lid = saveBtn.getAttribute('data-save-log');
+        const inp = drawerLogsList.querySelector(`[data-edit-input="${lid}"]`);
+        const log = (star.logs || []).find(l => l.id === lid);
+        if (log && inp) {
+          log.note = inp.value.trim();
+          StorageAdapter.save(state);
+        }
+        editingLogId = null;
+        renderStarDrawerContents();
+        showToast('Log updated');
+      } else if (delBtn) {
+        const lid = delBtn.getAttribute('data-delete-log');
+        star.logs = (star.logs || []).filter(l => l.id !== lid);
+        StorageAdapter.save(state);
+        renderStarDrawerContents();
+        showToast('Log removed');
+      }
+    });
+
+    drawerLogsList.addEventListener('keydown', (e) => {
+      const inp = e.target.closest('[data-edit-input]');
+      if (!inp) return;
+      const lid = inp.getAttribute('data-edit-input');
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const saveBtn = drawerLogsList.querySelector(`[data-save-log="${lid}"]`);
+        if (saveBtn) saveBtn.click();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        editingLogId = null;
+        renderStarDrawerContents();
+      }
+    });
+
+    drawerLogsList.addEventListener('input', (e) => {
+      const logId = e.target.getAttribute('data-log-age');
+      if (!logId || !activeStarId) return;
+      const star = getStarById(activeStarId);
+      if (!star) return;
+      const days = Math.max(0, Number(e.target.value) || 0);
+      const log = (star.logs || []).find(l => l.id === logId);
+      if (log) {
+        log.timestamp = Date.now() - days * DAY_MS;
+        updateDrawerSpectralHeader(star);
+        clearTimeout(calSaveTimer);
+        calSaveTimer = setTimeout(() => StorageAdapter.save(state), 220);
+      }
+    });
+
+    btnRequestDelete.addEventListener('click', () => {
+      drawerFooterNormal.classList.add('hidden');
+      drawerFooterDelete.classList.remove('hidden');
+      drawerFooterDelete.classList.add('flex');
+    });
+    btnCancelDelete.addEventListener('click', () => {
+      drawerFooterDelete.classList.add('hidden');
+      drawerFooterDelete.classList.remove('flex');
+      drawerFooterNormal.classList.remove('hidden');
+    });
+    btnConfirmDelete.addEventListener('click', () => {
+      if (!activeStarId) return;
+      const delId = activeStarId;
+      state.stars = state.stars.filter(s => s.id !== delId);
+      state.edges = state.edges.filter(e => e.from !== delId && e.to !== delId);
+      StorageAdapter.save(state);
+      closeAllModals();
+      syncUiState();
+      showToast('Star extinguished');
+    });
+
+    // Command Palette search
+    paletteInput.addEventListener('input', () => renderPaletteResults(paletteInput.value));
+
+    // Close modals on backdrop click
+    [helpModal, newHobbyModal, paletteModal].forEach((m) => {
+      m.addEventListener('click', (e) => {
+        if (e.target === m) closeAllModals();
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!btnMoreMenu.contains(e.target) && !moreMenuDropdown.contains(e.target)) {
+        moreMenuDropdown.classList.add('hidden');
+      }
+    });
+
+    // Canvas Pointer & Touch Interactions (Orbit, Mass-Based Drag, Shift+Drag Link)
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      moreMenuDropdown.classList.add('hidden');
+
+      pointer.down = true;
+      pointer.x = pointer.startX = pointer.lastX = e.clientX;
+      pointer.y = pointer.startY = pointer.lastY = e.clientY;
+      pointer.moved = false;
+
+      const hitId = hitTestStar(e.clientX, e.clientY);
+      if (hitId && isEditMode && !timelapse.active) {
+        const st = getStarById(hitId);
+        pointer.starId = hitId;
+        if (e.shiftKey) {
+          pointer.mode = 'link-star';
+        } else {
+          pointer.mode = 'drag-star';
+          pointer.dragTargetX = st.x;
+          pointer.dragTargetY = st.y;
+          pointer.dragTargetZ = st.z;
+        }
+      } else {
+        pointer.mode = 'orbit';
+        pointer.starId = hitId;
+        camera.gliding = false;
+        canvas.classList.add('grabbing');
+      }
+      canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      const mx = e.clientX;
+      const my = e.clientY;
+      pointer.x = mx;
+      pointer.y = my;
+
+      if (!pointer.down) {
+        const hitId = hitTestStar(mx, my);
+        hoveredStarId = hitId;
+        canvas.classList.toggle('pointer-star', !!hitId);
+        if (hitId) showTooltip(hitId, mx, my);
+        else hoverTooltip.classList.add('hidden');
+        return;
+      }
+
+      hoverTooltip.classList.add('hidden');
+      const rawDx = mx - pointer.lastX;
+      const rawDy = my - pointer.lastY;
+      pointer.lastX = mx;
+      pointer.lastY = my;
+
+      if (Math.hypot(mx - pointer.startX, my - pointer.startY) > 4) {
+        pointer.moved = true;
+      }
+
+      if (pointer.mode === 'orbit') {
+        // Clamp fast pointer flicks so the rotational skybox never jumps
+        const clampedDx = Math.max(-45, Math.min(45, rawDx));
+        const clampedDy = Math.max(-45, Math.min(45, rawDy));
+        camera.velYaw = Math.max(-0.08, Math.min(0.08, -clampedDx * 0.0042));
+        camera.velPitch = Math.max(-0.06, Math.min(0.06, clampedDy * 0.0042));
+        camera.yaw += camera.velYaw;
+        camera.pitch = Math.max(-1.25, Math.min(1.25, camera.pitch + camera.velPitch));
+      } else if (pointer.mode === 'drag-star' && pointer.starId) {
+        const st = getStarById(pointer.starId);
+        if (st) {
+          const basis = getCameraBasis();
+          const proj = project3D(st.x, st.y, st.z, basis);
+          if (proj) {
+            const delta3D = screenDeltaToWorld3D(rawDx, rawDy, proj.camZ, basis);
+            pointer.dragTargetX += delta3D.dx;
+            pointer.dragTargetY += delta3D.dy;
+            pointer.dragTargetZ += delta3D.dz;
+          }
+        }
+      }
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      if (!pointer.down) return;
+      canvas.classList.remove('grabbing');
+
+      if (pointer.mode === 'link-star' && pointer.starId) {
+        const targetId = hitTestStar(e.clientX, e.clientY);
+        if (targetId && targetId !== pointer.starId) {
+          const exists = state.edges.some(
+            ed => (ed.from === pointer.starId && ed.to === targetId) || (ed.from === targetId && ed.to === pointer.starId)
+          );
+          if (!exists) {
+            state.edges.push({ from: pointer.starId, to: targetId });
+            StorageAdapter.save(state);
+            showToast('Stars tethered');
+          }
+        }
+      } else if (pointer.mode === 'drag-star' && pointer.moved) {
+        pendingPhysicsSave = true;
+        StorageAdapter.save(state);
+      } else if (!pointer.moved && pointer.starId && !timelapse.active) {
+        if (isSkyTetherMode && activeStarId) {
+          if (pointer.starId !== activeStarId) {
+            const exists = state.edges.some(
+              ed => (ed.from === activeStarId && ed.to === pointer.starId) || (ed.from === pointer.starId && ed.to === activeStarId)
+            );
+            if (!exists) {
+              state.edges.push({ from: activeStarId, to: pointer.starId });
+              StorageAdapter.save(state);
+              renderStarDrawerContents();
+              showToast('Constellation link tethered');
+            } else {
+              showToast('Stars already tethered');
+            }
+          }
+          setSkyTetherMode(false);
+        } else {
+          openStarDrawer(pointer.starId);
+        }
+      }
+
+      pointer.down = false;
+      pointer.mode = 'none';
+      pointer.starId = null;
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      camera.gliding = false;
+      const delta = Math.max(-80, Math.min(80, e.deltaY));
+      camera.velDist += delta * 0.16;
+    }, { passive: false });
+
+    // Keyboard Shortcuts
+    window.addEventListener('keydown', (e) => {
+      const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+
+      if (e.key === 'Escape') {
+        if (!day0Form.classList.contains('hidden')) {
+          btnDay0Cancel.click();
+          return;
+        }
+        if (isSkyTetherMode) {
+          setSkyTetherMode(false);
+          return;
+        }
+        closeAllModals();
+        if (timelapse.active) stopTimelapse();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (state.stars.length > 0 && !timelapse.active) openPalette();
+        return;
+      }
+
+      if (inInput) return;
+
+      if (e.key === '/' && state.stars.length > 0 && !timelapse.active) {
+        e.preventDefault();
+        openPalette();
+      } else if (e.key.toLowerCase() === 'c' && state.stars.length > 0) {
+        centerOnAllHobbies();
+      } else if (e.key.toLowerCase() === 'l' && state.stars.length > 0 && !timelapse.active) {
+        btnEditLayout.click();
+      } else if (e.key.toLowerCase() === 't' && state.stars.length > 0) {
+        if (timelapse.active) stopTimelapse();
+        else startTimelapse();
+      } else if (e.key.toLowerCase() === 'n' && state.stars.length > 0 && !timelapse.active) {
+        btnAddHobby.click();
+      } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        btnHelpLegend.click();
+      } else if (e.key === ' ' && timelapse.active) {
+        e.preventDefault();
+        setTimelapsePaused(!timelapse.paused);
+      } else if (e.key === '+' || e.key === '=') {
+        camera.gliding = false;
+        camera.velDist -= 24;
+      } else if (e.key === '-') {
+        camera.gliding = false;
+        camera.velDist += 24;
+      }
+    });
+
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('beforeunload', () => {
+      if (pendingPhysicsSave) StorageAdapter.save(state);
+    });
+
+    // =========================================================================
+    // 13. BOOTSTRAP
+    // =========================================================================
+    async function bootstrapAstra() {
+      resizeCanvas();
+      renderHelpSpectralLegend();
+      buildFilmGrainTexture();
+      buildAstrophotographyTextures();
+      generateAmbient3DStars();
+      generateInterstitialField();
+      generateDistantArtifacts();
+
+      state = await StorageAdapter.load();
+      syncUiState();
+
+      if (state.stars.length > 0) {
+        const c = getHobbyAnchorsCenter(state.stars);
+        camera.lookX = c.x;
+        camera.lookY = c.y;
+        camera.lookZ = c.z;
+        camera.dist = Math.max(660, Math.min(1180, c.boundingRadius * 2.15));
+      }
+
+      requestAnimationFrame(renderFrame);
+    }
+
+    window.onload = bootstrapAstra;
+  </script>
+</body>
+</html>
